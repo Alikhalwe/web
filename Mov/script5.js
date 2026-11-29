@@ -166,6 +166,11 @@ function setHero(hero) {
         <span class="chip gold">⭐ ${hero.vote_average ? hero.vote_average.toFixed(1) : "-"}</span>
         <span class="chip id">${idLabel(hero)}: ${esc(hero.id)}</span>
         <span class="chip">${hero.media_type === "tv" ? "مسلسل" : "فيلم"}</span>`;
+    fetchPlatforms(hero).then(info => {
+        if (info && document.getElementById("heroTitle").innerText === (hero.title || hero.name)) {
+            document.getElementById("heroMeta").insertAdjacentHTML("beforeend", platformChips(info, hero.media_type));
+        }
+    });
     const overview = hero.overview || "";
     document.getElementById("heroText").innerText =
         overview.length > 220 ? overview.substring(0, 220) + "..." : overview;
@@ -347,6 +352,62 @@ async function searchMovies() {
     section.scrollIntoView({ behavior: "smooth" });
 }
 
+/* ---------- المنصة (Netflix / Disney+ / Prime ...) ---------- */
+
+// الدول المفضلة لعرض أماكن المشاهدة (بالترتيب). عدّلها حسب جمهورك
+const WATCH_REGIONS = ["SA", "US"];
+const REGION_NAMES = { SA: "السعودية", US: "أمريكا" };
+// أسماء شركات الإنتاج التي تدل على منصة (للأفلام، لأن TMDB لا يحدد منصة أصلية للفيلم)
+const PLATFORM_HINT = /netflix|amazon|prime|disney|apple|hbo|\bmax\b|hulu|paramount|peacock|shahid|mbc|starz|showtime/i;
+const platformCache = new Map();
+
+async function fetchPlatforms(item) {
+    const key = keyOf(item);
+    if (platformCache.has(key)) return platformCache.get(key);
+
+    const data = await api(
+        `${BASE}/${item.media_type}/${item.id}?api_key=${TMDB_API_KEY}&language=ar-SA&append_to_response=watch/providers`
+    );
+    if (!data.id) return null; // فشل الطلب: لا نخزّنه
+
+    const info = { original: [], providers: [], offerType: "", region: "" };
+    info.original = item.media_type === "tv"
+        ? (data.networks || []).map(n => n.name)
+        : (data.production_companies || []).map(c => c.name).filter(n => PLATFORM_HINT.test(n));
+
+    const results = (data["watch/providers"] && data["watch/providers"].results) || {};
+    for (const region of WATCH_REGIONS) {
+        const p = results[region];
+        if (!p) continue;
+        const pick = p.flatrate && p.flatrate.length ? ["stream", p.flatrate]
+                   : p.rent && p.rent.length ? ["rent", p.rent]
+                   : p.buy && p.buy.length ? ["buy", p.buy] : null;
+        if (pick) {
+            info.region = region;
+            info.offerType = pick[0];
+            info.providers = pick[1].map(x => x.provider_name);
+            break;
+        }
+    }
+    platformCache.set(key, info);
+    return info;
+}
+
+function platformChips(info, type) {
+    if (!info) return "";
+    let html = "";
+    if (info.original.length) {
+        const label = type === "tv" ? "📡 الشبكة الأصلية" : "🎬 الإنتاج";
+        html += `<span class="chip plat">${label}: ${esc(info.original.slice(0, 3).join("، "))}</span>`;
+    }
+    if (info.providers.length) {
+        const label = { stream: "▶ يُعرض على", rent: "🏷️ للإيجار على", buy: "🛒 للشراء على" }[info.offerType];
+        const region = REGION_NAMES[info.region] || info.region;
+        html += `<span class="chip plat">${label} (${esc(region)}): ${esc(info.providers.slice(0, 4).join("، "))}</span>`;
+    }
+    return html || `<span class="chip">📡 المنصة: غير معروفة</span>`;
+}
+
 /* ---------- نافذة التفاصيل ---------- */
 
 async function details(item) {
@@ -363,6 +424,16 @@ async function details(item) {
     document.getElementById("modalDate").innerText = item.release_date || item.first_air_date || "-";
     document.getElementById("modalId").innerText = `${idLabel(item)}: ${item.id}`;
     updateFavButtons();
+
+    const platBox = document.getElementById("modalPlatforms");
+    const platNote = document.getElementById("platformNote");
+    platBox.innerHTML = `<span class="chip">📡 جاري تحديد المنصة...</span>`;
+    platNote.style.display = "none";
+    fetchPlatforms(item).then(info => {
+        if (token !== detailsToken) return;
+        platBox.innerHTML = info ? platformChips(info, type) : `<span class="chip">📡 تعذر تحديد المنصة</span>`;
+        platNote.style.display = info && info.providers.length ? "block" : "none";
+    });
 
     const iframe = document.getElementById("modal-vidfast-player");
     const controls = document.getElementById("series-controls");

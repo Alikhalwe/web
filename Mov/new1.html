@@ -31,6 +31,9 @@
             margin: 24px 0 0;
         }
         .more-status { color: var(--text-muted); font-size: 13px; }
+        .chip.plat { color: var(--neon-purple); border: 1px solid rgba(189, 0, 255, 0.3); }
+        .hero-meta .chip.plat { color: #d79bff; }
+        .platform-note { font-size: 11px; color: var(--text-muted); opacity: 0.8; margin: -4px 0 10px; }
         .load-more-btn {
             background: transparent;
             color: var(--neon-blue);
@@ -129,7 +132,9 @@
                         <span class="chip">📅 <span id="modalDate">-</span></span>
                         <span class="chip gold">⭐ <span id="modalRate">0.0</span></span>
                         <span class="chip id" id="modalId">-</span>
+                        <span id="modalPlatforms" style="display: contents;"></span>
                     </div>
+                    <p id="platformNote" class="platform-note" style="display: none;">بيانات المنصات من JustWatch عبر TMDB، وتختلف حسب الدولة.</p>
                     <button id="modal-fav-btn" class="fav-action-btn block-btn">🤍 أضف للمفضلة</button>
                     <p id="modalOverview" class="mt-15">الوصف الحصري للعمل...</p>
                 </div>
