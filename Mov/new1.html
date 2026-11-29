@@ -4,49 +4,65 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>سينما الكريستال المتطور</title>
-    <meta name="description" content="Crystal Pro - منصة لاكتشاف الأفلام والمسلسلات ومشاهدتها بسهولة.">
-    <meta name="theme-color" content="#0a0a0f">
-
-    <!-- أيقونة الموقع وصورة المعاينة عند مشاركة الرابط -->
-    <link rel="icon" type="image/jpeg" href="IMG_9220.jpeg">
-    <link rel="apple-touch-icon" href="IMG_9220.jpeg">
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="Crystal Pro - سينما الكريستال">
-    <meta property="og:description" content="اكتشف أحدث الأفلام والمسلسلات في منصة Crystal Pro.">
-    <meta property="og:image" content="https://raw.githubusercontent.com/Alikhalwe/web/main/Mov/IMG_9220.jpeg">
-    <meta property="og:image:type" content="image/jpeg">
-    <meta property="og:image:width" content="338">
-    <meta property="og:image:height" content="300">
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="Crystal Pro - سينما الكريستال">
-    <meta name="twitter:description" content="اكتشف أحدث الأفلام والمسلسلات في منصة Crystal Pro.">
-    <meta name="twitter:image" content="https://raw.githubusercontent.com/Alikhalwe/web/main/Mov/IMG_9220.jpeg">
-    <link rel="preconnect" href="https://googleapis.com">
-    <link rel="preconnect" href="https://gstatic.com" crossorigin>
-    <link href="https://googleapis.com/css2?family=Cairo:wght@300;400;700&display=swap" rel="stylesheet">
+    <script>
+        // تطبيق الثيم المحفوظ مبكراً لمنع الوميض
+        (function () {
+            var t = "dark";
+            try {
+                t = localStorage.getItem("neon_theme") ||
+                    (window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+            } catch (e) {}
+            document.documentElement.setAttribute("data-theme", t);
+        })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style5.css">
     <style>
-        /* تأثير زر الإغلاق عند تمرير مؤشر الماوس */
-        .close-btn {
-            transition: color 180ms ease, transform 180ms ease, text-shadow 180ms ease;
+        /* إضافات صغيرة فوق style5.css دون تعارض */
+        .brand { display: flex; align-items: center; gap: 12px; direction: ltr; }
+        @media (max-width: 768px) { .brand { order: -1; } }
+        .load-more-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            margin: 24px 0 0;
+        }
+        .more-status { color: var(--text-muted); font-size: 13px; }
+        .load-more-btn {
+            background: transparent;
+            color: var(--neon-blue);
+            border: 2px solid var(--neon-blue);
+            padding: 10px 32px;
+            border-radius: 25px;
             cursor: pointer;
+            font-weight: 700;
+            font-size: 14px;
+            transition: all 0.3s ease;
         }
-
-        .close-btn:hover {
-            color: #ff3b3b;
-            transform: scale(1.12);
-            text-shadow: 0 0 10px rgba(255, 59, 59, 0.75);
+        .load-more-btn:hover:not(:disabled) {
+            background: var(--neon-blue);
+            color: #000;
+            box-shadow: var(--glow-shadow-blue);
         }
+        .load-more-btn:disabled { opacity: 0.5; cursor: wait; }
+        .hero-section { background-color: var(--bg-card); }
     </style>
 </head>
 <body>
 
     <!-- الهيدر وشريط البحث -->
     <header class="neon-header">
-        <div class="logo">CRYSTAL<span>PRO</span></div>
         <div class="search-box">
             <input type="text" id="search" placeholder="ابحث عن فيلم أو مسلسل...">
             <button id="searchBtn">بحث</button>
+        </div>
+        <!-- الشعار + زر الثيم على اليسار -->
+        <div class="brand">
+            <div class="logo">CRYSTAL<span>PRO</span></div>
+            <button id="themeBtn" class="theme-btn" type="button" aria-label="تبديل الوضع">☀️</button>
         </div>
     </header>
 
@@ -55,52 +71,31 @@
         <div class="hero-overlay"></div>
         <div class="hero-content">
             <h1 id="heroTitle">جاري تحميل العرض الرئيسي...</h1>
+            <div id="heroMeta" class="hero-meta"></div>
             <p id="heroText">استكشف أحدث الأفلام والمسلسلات بجودة عالية وسيرفرات سريعة.</p>
         </div>
     </section>
 
     <main class="main-container">
-        <!-- شريط الفلاتر والتصنيفات المتطور -->
+        <!-- الفلاتر -->
         <div class="filter-bar">
             <button class="filter-btn active" onclick="filterMediaType('all', this)">الكل</button>
             <button class="filter-btn" onclick="filterMediaType('movie', this)">الأفلام</button>
             <button class="filter-btn" onclick="filterMediaType('tv', this)">المسلسلات</button>
         </div>
 
-        <!-- قسم نتائج البحث (يظهر عند البحث) -->
-        <section class="section-block">
+        <!-- نتائج البحث (تظهر عند البحث فقط) -->
+        <section class="section-block" id="results-section" style="display: none;">
+            <h2 class="section-title text-neon-blue">نتائج البحث 🔎</h2>
             <div id="results" class="results-grid"></div>
         </section>
 
-        <!-- قسم المشغل المباشر لنتائج البحث (Info Box) -->
-        <section id="info-box" class="info-panel" style="display: none;">
-            <div class="info-grid">
-                <div class="info-poster-wrap">
-                    <img id="detail-poster" src="" alt="البوستر">
-                </div>
-                <div class="info-details">
-                    <h2 id="detail-title">عنوان العمل</h2>
-                    <div class="meta-tags">
-                        <span id="detail-id" class="tag id-tag">رقم العمل: -</span>
-                        <span id="detail-date" class="tag">التاريخ: -</span>
-                        <span class="tag rate-tag">⭐ <span id="detail-rating">0.0</span></span>
-                        <button id="fav-btn-direct" class="fav-action-btn">❤️ أضف للمفضلة</button>
-                    </div>
-                    <p id="detail-overview">وصف العمل وقصته...</p>
-                </div>
-            </div>
-            <div id="player-wrap" class="player-container" style="display: none;">
-                <iframe id="vidfast-player" src="" allowfullscreen></iframe>
-            </div>
-        </section>
-
-        <!-- قسم قائمتي المفضلة (جديد وحصري) -->
+        <!-- المفضلة -->
         <section class="section-block fav-section-wrapper" id="favorites-section" style="display: none;">
             <h2 class="section-title text-neon-gold">قائمتي المفضلة ❤️</h2>
             <div id="favoritesList" class="cards-grid"></div>
         </section>
 
-        <!-- الأقسام الرئيسية مع دعم تأثيرات الهياكل (Skeletons) -->
         <section class="section-block layout-group" data-type="all">
             <h2 class="section-title text-neon-blue">الأكثر تداولاً هذا الأسبوع ✨</h2>
             <div id="trending" class="cards-grid"></div>
@@ -122,37 +117,38 @@
         </section>
     </main>
 
-    <!-- المودال المتطور لعرض التفاصيل وسيرفرات المسلسلات والمفضلة -->
+    <!-- نافذة التفاصيل -->
     <div id="modal" class="neon-modal" style="display: none;">
+        <span class="close-btn" onclick="closeModal()" role="button" aria-label="إغلاق">&times;</span>
         <div class="modal-content">
-            <span class="close-btn" onclick="closeModal()">&times;</span>
             <div class="modal-body">
                 <div class="modal-info-side">
                     <img id="modalPoster" src="" alt="البوستر">
                     <h2 id="modalTitle">العنوان</h2>
                     <div class="modal-meta">
-                        <span>🎬 <span id="modal-id">رقم العمل: -</span></span>
-                        <span>📅 <span id="modalDate">-</span></span>
-                        <span>⭐ <span id="modalRate">0.0</span></span>
+                        <span class="chip">📅 <span id="modalDate">-</span></span>
+                        <span class="chip gold">⭐ <span id="modalRate">0.0</span></span>
+                        <span class="chip id" id="modalId">-</span>
                     </div>
-                    <button id="modal-fav-btn" class="fav-action-btn block-btn">❤️ أضف للمفضلة</button>
+                    <button id="modal-fav-btn" class="fav-action-btn block-btn">🤍 أضف للمفضلة</button>
                     <p id="modalOverview" class="mt-15">الوصف الحصري للعمل...</p>
                 </div>
-                
+
                 <div class="modal-player-side">
                     <div class="modal-video-wrap">
                         <iframe id="modal-vidfast-player" src="" allowfullscreen></iframe>
                     </div>
 
-                    <div id="series-controls" class="controls-wrapper" style="display: none;">
-                        <div class="select-box">
-                            <label for="season-select">الموسم:</label>
-                            <select id="season-select"></select>
+                    <div id="series-controls" class="series-panel" style="display: none;">
+                        <div>
+                            <div class="series-label">📺 المواسم</div>
+                            <div id="season-list" class="chip-row"></div>
                         </div>
-                        <div class="select-box">
-                            <label for="episode-select">الحلقة:</label>
-                            <select id="episode-select"></select>
+                        <div>
+                            <div class="series-label">🎞️ الحلقات <small id="episode-count"></small></div>
+                            <div id="episode-list" class="episode-grid"></div>
                         </div>
+                        <div id="episode-info" class="episode-info"></div>
                     </div>
 
                     <h3 class="trailer-heading">الإعلان الترويجي (Trailer)</h3>
@@ -162,58 +158,11 @@
         </div>
     </div>
 
-
-
+    <script>
+        // منع النوافذ المنبثقة التي تفتحها سكربتات هذه الصفحة.
+        // ملاحظة: لا يؤثر على ما يفعله المشغل داخل الـ iframe نفسه.
+        window.open = function () { return null; };
+    </script>
     <script src="script5.js"></script>
-
-
-   <script>
-// مصفوفة تحتوي على النطاقات أو الروابط المزعجة التي اكتشفتها
-const blacklistedDomains = [
-    "adserver.com",
-    "popunder.net",
-    "umami.vidfast.vc/script.js",
-"mynahsterfez.shop"
-];
-
-// إعادة تعريف دالة فتح النوافذ لاعتراض الروابط
-window.open = function(url, target, features) {
-    if (url) {
-        // التحقق مما إذا كان الرابط المكتشف يحتوي على أي نطاق محظور
-        const isMalicious = blacklistedDomains.some(domain => url.includes(domain));
-        
-        if (isMalicious) {
-            console.log(`🛡️ تم حظر محاولة تحويل إلى رابط مكتشف: ${url}`);
-            return null; // إلغاء فتح الرابط تماماً
-        }
-    }
-    // السماح بالروابط الطبيعية الأخرى إذا لزم الأمر
-    return null; 
-};
-
-const observer = new MutationObserver((mutations) => {
-    // البحث عن أي وسم رابط (a) يتم حقنه في الصفحة
-    const links = document.querySelectorAll('a');
-    links.forEach(link => {
-        const href = link.href;
-        
-        // إذا كان الرابط يوجه إلى أحد روابط التحويل التي اكتشفتها
-        if (href && href.includes("الرابط_الذي_اكتشفته")) {
-            console.log("🔗 تم رصد وسم رابط خبيث، جاري تعطيل التحويل التلقائي...");
-            link.href = "#"; // إعدام الرابط
-            link.removeAttribute('target'); // منع التوجيه العلوي
-            link.addEventListener('click', (e) => e.preventDefault()); // شل حركته تماماً
-        }
-    });
-});
-
-// بدء مراقبة التغيرات في صفحة المشغل
-observer.observe(document.body, { childList: true, subtree: true });
-
-
-</script>
-
-
-
 </body>
 </html>

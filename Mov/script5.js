@@ -1,25 +1,103 @@
+// ⚠️ يُفضّل إنشاء مفتاح TMDB جديد وإلغاء القديم، لأن المفتاح ظاهر لأي زائر
 const TMDB_API_KEY = "ef74cc8c3cb7f6100ffe47b9d59feada";
 const BASE = "https://api.themoviedb.org/3";
 const VIDFAST_BASE_URL = "https://vidfast.vc";
 const IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500";
+const BACKDROP_BASE_URL = "https://image.tmdb.org/t/p/w1280";
+const PLACEHOLDER = "https://placehold.co/500x750?text=No+Image";
 
-let currentResults = [];
-let favorites = JSON.parse(localStorage.getItem("neon_favorites")) || [];
-let activeItem = null; // لتتبع العنصر المفتوح حالياً وتحديث أزرار المفضلة له
+const HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
 
-// دالة جلب البيانات مع إظهار تأثيرات الهياكل (Skeleton Loader) تلقائياً
+const itemsByKey = new Map();      // key = "movie-123" / "tv-456"
+let favorites = readFavorites();
+let activeItem = null;
+let detailsToken = 0;              // لإلغاء نتائج الطلبات القديمة عند فتح عمل جديد
+
+/* ---------- الثيم (ليلي / نهاري) ---------- */
+
+function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    try { localStorage.setItem("neon_theme", theme); } catch (e) {}
+    const btn = document.getElementById("themeBtn");
+    if (btn) {
+        const label = theme === "dark" ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي";
+        btn.textContent = theme === "dark" ? "☀️" : "🌙";
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
+    }
+}
+
+document.getElementById("themeBtn").addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(current === "dark" ? "light" : "dark");
+});
+applyTheme(document.documentElement.getAttribute("data-theme") || "dark");
+
+/* ---------- أدوات مساعدة ---------- */
+
+function guessType(item) {
+    return item.media_type || (item.name && !item.title ? "tv" : "movie");
+}
+
+function normalize(item, forcedType) {
+    item.media_type = forcedType || guessType(item);
+    return item;
+}
+
+function keyOf(item) {
+    return `${item.media_type}-${item.id}`;
+}
+
+function idLabel(item) {
+    return item.media_type === "tv" ? "رقم المسلسل" : "رقم الفيلم";
+}
+
+function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+}
+
+function readFavorites() {
+    try {
+        const list = JSON.parse(localStorage.getItem("neon_favorites"));
+        return Array.isArray(list) ? list.map(x => normalize(x)) : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveFavorites() {
+    try {
+        localStorage.setItem("neon_favorites", JSON.stringify(favorites));
+    } catch (e) {
+        console.warn("تعذر حفظ المفضلة:", e.message);
+    }
+}
+
+function isFav(item) {
+    return favorites.some(x => keyOf(x) === keyOf(item));
+}
+
+function embedUrl(type, id, season, episode) {
+    const params = "?autoplay=true&autoNext=true&muted=1&sub=ar";
+    return type === "movie"
+        ? `${VIDFAST_BASE_URL}/movie/${id}${params}`
+        : `${VIDFAST_BASE_URL}/tv/${id}/${season}/${episode}${params}`;
+}
+
+/* ---------- جلب البيانات ---------- */
+
 async function api(url, containerId) {
-    const container = document.getElementById(containerId);
-    if (container) showSkeletons(container, 6); // بناء 6 كروت تحميل وهمية
+    const container = containerId ? document.getElementById(containerId) : null;
+    if (container) showSkeletons(container, 6);
 
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
         const data = await res.json();
-        if (data) {
-            if (!data.results) data.results = [];
-            if (!data.episodes) data.episodes = [];
-        }
+        if (!data.results) data.results = [];
+        if (!data.episodes) data.episodes = [];
         return data;
     } catch (e) {
         console.error("خطأ في جلب البيانات:", e.message);
@@ -28,340 +106,416 @@ async function api(url, containerId) {
     }
 }
 
-// دالة بناء تأثيرات التحميل الوهمية (Skeleton Blocks)
 function showSkeletons(container, count) {
-    container.innerHTML = "";
+    let html = "";
     for (let i = 0; i < count; i++) {
-        container.innerHTML += `
+        html += `
             <div class="skeleton-card">
                 <div class="skeleton-img mb-10"></div>
                 <div class="skeleton-text"></div>
                 <div class="skeleton-text short"></div>
-            </div>
-        `;
+            </div>`;
     }
+    container.innerHTML = html;
 }
 
-// دالة عرض نتائج البحث المنفصلة
-function displayResults(results) {
-    currentResults = results; 
-    const resultsContainer = document.getElementById('results');
-    if (!resultsContainer) return;
-    resultsContainer.innerHTML = '';
+/* ---------- الكروت والعرض ---------- */
 
-    if (!results || results.length === 0) {
-        resultsContainer.innerHTML = '<p>لم يتم العثور على نتائج. تأكد من صحة الاسم.</p>';
-        return;
-    }
-
-    results.forEach(item => {
-        if (item.media_type !== 'movie' && item.media_type !== 'tv') return;
-
-        const title = item.title || item.name;
-        const posterUrl = item.poster_path ? `${IMAGE_BASE_URL}${item.poster_path}` : 'https://placehold.co';
-
-        const cardElement = document.createElement('div');
-        cardElement.className = 'movie-card';
-        cardElement.onclick = () => showAndPlay(item.id, item.media_type);
-        cardElement.innerHTML = `
-            <img src="${posterUrl}" alt="${title}" onerror="this.src='https://placehold.co'">
-            <p title="${title}">${title}</p>
-        `;
-        resultsContainer.appendChild(cardElement);
-    });
-}
-
-// دالة تشغيل المشغل المباشر لنتائج البحث
-function showAndPlay(id, type) {
-    const item = currentResults.find(x => x.id === id && x.media_type === type) || favorites.find(x => x.id === id && x.media_type === type);
-    if (!item) return;
-
-    activeItem = item;
-    if(!activeItem.media_type) activeItem.media_type = type; // تأكيد الحقل
-
-    const title = item.title || item.name;
-    const posterUrl = item.poster_path ? `${IMAGE_BASE_URL}${item.poster_path}` : 'https://placehold.co';
-    const date = item.release_date || item.first_air_date || 'غير متوفر';
-    const overview = item.overview || 'لا يوجد وصف متاح لهذا العمل باللغة العربية حالياً.';
-    const rating = item.vote_average ? item.vote_average.toFixed(1) : '0.0';
-
-    document.getElementById('detail-title').innerText = title;
-    document.getElementById('detail-poster').src = posterUrl;
-    const detailId = document.getElementById('detail-id');
-    if (detailId) detailId.innerText = `${type === 'tv' ? 'رقم المسلسل' : 'رقم الفيلم'}: ${item.id}`;
-    document.getElementById('detail-date').innerText = `تاريخ الإصدار: ${date}`;
-    document.getElementById('detail-rating').innerText = rating;
-    document.getElementById('detail-overview').innerText = overview;
-    document.getElementById('info-box').style.display = 'block';
-
-    updateFavButtons();
-
-    const playerWrap = document.getElementById('player-wrap');
-    const iframe = document.getElementById('vidfast-player');
-
-    let embedUrl = '';
-    if (type === 'movie') {
-        embedUrl = `${VIDFAST_BASE_URL}/movie/${id}`; 
-    } else if (type === 'tv') {
-        embedUrl = `${VIDFAST_BASE_URL}/tv/${id}/1/1`;
-    }
-
-    iframe.src = embedUrl;
-    playerWrap.style.display = 'block';
-    
-    document.getElementById('info-box').scrollIntoView({ behavior: 'smooth' });
-}
-
-// دالة بناء الكارت مع حماية نصوص الاستدعاء ونظام المفضلة
 function card(item) {
-    const title = item.title || item.name;
-    const safeItem = JSON.stringify(item).replace(/'/g, "&apos;").replace(/"/g, "&quot;");
-    const isFav = favorites.some(x => x.id === item.id);
+    const key = keyOf(item);
+    itemsByKey.set(key, item);
+    const title = esc(item.title || item.name);
+    const poster = item.poster_path ? IMAGE_BASE_URL + item.poster_path : PLACEHOLDER;
 
     return `
-    <div class="card" onclick='activeItem=${safeItem}; details(activeItem)'>
-        <img src="${IMAGE_BASE_URL}${item.poster_path}" onerror="this.src='https://placehold.co'">
-        <button class="fav-card-icon ${isFav ? 'active' : ''}" onclick="event.stopPropagation(); toggleFavoriteFromCard(${safeItem})">❤️</button>
+    <div class="card" data-key="${key}">
+        <img src="${poster}" alt="${title}" loading="lazy"
+             onerror="this.onerror=null;this.src='${PLACEHOLDER}'">
+        <button class="fav-card-icon ${isFav(item) ? "active" : ""}" data-fav="${key}" aria-label="المفضلة">${HEART_SVG}</button>
         <div class="info">
-            <h3>${title}</h3>
-            <div class="rate">⭐ ${item.vote_average ? item.vote_average.toFixed(1) : '-'}</div>
-            <div class="rate">النوع: ${item.media_type === 'tv' ? 'مسلسل' : 'فيلم'}</div>
+            <h3 title="${title}">${title}</h3>
+            <div class="rate">⭐ ${item.vote_average ? item.vote_average.toFixed(1) : "-"}</div>
+            <div class="rate">النوع: ${item.media_type === "tv" ? "مسلسل" : "فيلم"}</div>
+            <div class="rate id-line">${idLabel(item)}: <span dir="ltr">${esc(item.id)}</span></div>
         </div>
-    </div>
-    `;
+    </div>`;
 }
-// دالة تصفية العروض (الكل، أفلام، مسلسلات)
-function filterMediaType(type, button) {
-    document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
-    button.classList.add('active');
 
-    const sections = document.querySelectorAll('.layout-group');
-    sections.forEach(sec => {
-        if (type === 'all' || sec.getAttribute('data-type') === type) {
-            sec.style.display = 'block';
-        } else {
-            sec.style.display = 'none';
-        }
+function renderGrid(containerId, items, forcedType, append = false) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!append && !items.length && el.querySelector(".error-msg")) return; // اترك رسالة الخطأ
+    if (!append) el.innerHTML = "";
+
+    const html = items
+        .filter(i => i.poster_path)
+        .map(i => card(normalize(i, forcedType)))
+        .join("");
+    el.insertAdjacentHTML("beforeend", html);
+}
+
+function setHero(hero) {
+    if (!hero) return;
+    normalize(hero);
+    const el = document.getElementById("hero");
+    if (hero.backdrop_path) {
+        el.style.backgroundImage = `url(${BACKDROP_BASE_URL}${hero.backdrop_path})`;
+    }
+    document.getElementById("heroTitle").innerText = hero.title || hero.name;
+    document.getElementById("heroMeta").innerHTML = `
+        <span class="chip gold">⭐ ${hero.vote_average ? hero.vote_average.toFixed(1) : "-"}</span>
+        <span class="chip id">${idLabel(hero)}: ${esc(hero.id)}</span>
+        <span class="chip">${hero.media_type === "tv" ? "مسلسل" : "فيلم"}</span>`;
+    const overview = hero.overview || "";
+    document.getElementById("heroText").innerText =
+        overview.length > 220 ? overview.substring(0, 220) + "..." : overview;
+    el.onclick = () => details(hero);
+}
+
+/* ---------- الفلاتر ---------- */
+
+function filterMediaType(type, button) {
+    document.querySelectorAll(".filter-btn").forEach(btn => btn.classList.remove("active"));
+    button.classList.add("active");
+
+    document.querySelectorAll(".layout-group").forEach(sec => {
+        const t = sec.getAttribute("data-type");
+        sec.style.display = (type === "all" || t === type || t === "all" && type === "all") ? "" : "none";
     });
 }
 
-// إدارة وقراءة قائمة المفضلة من LocalStorage
-function loadFavorites() {
-    const favListContainer = document.getElementById("favoritesList");
-    const favSection = document.getElementById("favorites-section");
-    if (!favListContainer) return;
+/* ---------- المفضلة ---------- */
 
-    favListContainer.innerHTML = "";
+function loadFavorites() {
+    const list = document.getElementById("favoritesList");
+    const section = document.getElementById("favorites-section");
+    if (!list) return;
+
     if (favorites.length === 0) {
-        favSection.style.display = "none";
+        section.style.display = "none";
+        list.innerHTML = "";
         return;
     }
+    section.style.display = "block";
+    list.innerHTML = favorites.map(card).join("");
+}
 
-    favSection.style.display = "block";
-    favorites.forEach(item => {
-        favListContainer.innerHTML += card(item);
+function syncFavIcons() {
+    document.querySelectorAll(".fav-card-icon").forEach(btn => {
+        const item = itemsByKey.get(btn.dataset.fav);
+        btn.classList.toggle("active", !!item && isFav(item));
     });
 }
 
 function toggleFavorite(item) {
     if (!item) return;
-    const index = favorites.findIndex(x => x.id === item.id);
-    if (index === -1) {
-        favorites.push(item);
-    } else {
-        favorites.splice(index, 1);
-    }
-    localStorage.setItem("neon_favorites", JSON.stringify(favorites));
+    const index = favorites.findIndex(x => keyOf(x) === keyOf(item));
+    if (index === -1) favorites.push(item);
+    else favorites.splice(index, 1);
+
+    saveFavorites();
     loadFavorites();
+    syncFavIcons();
     updateFavButtons();
 }
 
-function toggleFavoriteFromCard(item) {
-    toggleFavorite(item);
-    // لإعادة تحديث الكروت المفتوحة برمجياً في الأقسام الأخرى فوراً لمنع تعارض الأشكال
-    document.dispatchEvent(new CustomEvent('favUpdated'));
-}
-
 function updateFavButtons() {
-    if (!activeItem) return;
-    const isFav = favorites.some(x => x.id === activeItem.id);
-    const directBtn = document.getElementById("fav-btn-direct");
-    const modalBtn = document.getElementById("modal-fav-btn");
-
-    const text = isFav ? "❤️ احذف من المفضلة" : "🤍 أضف للمفضلة";
-    if (directBtn) directBtn.innerText = text;
-    if (modalBtn) modalBtn.innerText = text;
+    const btn = document.getElementById("modal-fav-btn");
+    if (!btn || !activeItem) return;
+    const fav = isFav(activeItem);
+    btn.classList.toggle("is-fav", fav);
+    btn.innerHTML = HEART_SVG + (fav ? "احذف من المفضلة" : "أضف للمفضلة");
 }
 
-// ربط أحداث أزرار المفضلة المباشرة
-document.getElementById("fav-btn-direct").onclick = () => toggleFavorite(activeItem);
 document.getElementById("modal-fav-btn").onclick = () => toggleFavorite(activeItem);
 
-// جلب أقسام واجهة المستخدم
-async function loadTrending() {
-    const data = await api(`${BASE}/trending/all/week?api_key=${TMDB_API_KEY}&language=ar-SA`, "trending");
-    document.getElementById("trending").innerHTML = "";
+/* ---------- تحميل الأقسام ---------- */
 
-    data.results.forEach(i => {
-        if (i.poster_path) document.getElementById("trending").innerHTML += card(i);
-    });
+// لكل قسم: مساره، ونوعه (null = يأتي من البيانات نفسها)، وحالة التحميل
+const SECTIONS = {
+    trending:  { path: "/trending/all/week", type: null },
+    movieList: { path: "/movie/now_playing", type: "movie" },
+    tvList:    { path: "/tv/popular",        type: "tv" },
+    topList:   { path: "/movie/top_rated",   type: "movie" }
+};
+const MAX_PAGES = 500; // سقف TMDB للصفحات
 
-    const hero = data.results[0];
-    if (hero) {
-        document.getElementById("hero").style.backgroundImage = `url(https://image.tmdb.org/t/p/w500{hero.backdrop_path})`;
-        document.getElementById("heroTitle").innerText = hero.title || hero.name;
-        document.getElementById("heroText").innerText = (hero.overview || "").substring(0, 220) + "...";
-        document.getElementById("hero").onclick = () => { activeItem = hero; details(hero); };
+const fmtNum = n => Number(n).toLocaleString("en-US");
+
+// إضافة عداد وزر "عرض المزيد" أسفل كل قسم
+Object.entries(SECTIONS).forEach(([id, s]) => {
+    Object.assign(s, { page: 0, shown: 0, total: 0, totalPages: 0, seen: new Set(), loading: false, error: false });
+    document.getElementById(id).insertAdjacentHTML("afterend", `
+        <div class="load-more-wrap">
+            <div class="more-status" id="status-${id}"></div>
+            <button type="button" class="load-more-btn" id="more-${id}" disabled>جاري التحميل...</button>
+        </div>`);
+    document.getElementById(`more-${id}`).addEventListener("click", () => loadSection(id));
+});
+
+function updateMoreUI(id) {
+    const s = SECTIONS[id];
+    const status = document.getElementById(`status-${id}`);
+    const btn = document.getElementById(`more-${id}`);
+    const lastPage = Math.min(s.totalPages, MAX_PAGES);
+    const hasMore = s.page < lastPage;
+    const total = Math.min(s.total, MAX_PAGES * 20);
+
+    if (s.error) {
+        status.textContent = "تعذر التحميل، حاول مرة أخرى.";
+    } else if (s.page > 0) {
+        status.textContent = `تم عرض ${fmtNum(s.shown)} من ${fmtNum(total)} · الصفحة ${s.page} من ${fmtNum(lastPage)}`;
+    } else {
+        status.textContent = "";
+    }
+
+    if (s.loading) {
+        btn.textContent = "جاري التحميل...";
+        btn.disabled = true;
+    } else if (s.error || s.page === 0) {
+        btn.textContent = s.error ? "إعادة المحاولة" : "عرض المزيد";
+        btn.disabled = false;
+    } else {
+        btn.textContent = hasMore ? "عرض المزيد" : "لا يوجد المزيد";
+        btn.disabled = !hasMore;
     }
 }
 
-async function loadMovies() {
-    const data = await api(`${BASE}/movie/now_playing?api_key=${TMDB_API_KEY}&language=ar-SA`, "movieList");
-    document.getElementById("movieList").innerHTML = "";
-    data.results.forEach(i => {
-        if (i.poster_path) { i.media_type = "movie"; document.getElementById("movieList").innerHTML += card(i); }
+// يجلب الصفحة التالية من القسم ويضيفها أسفل ما هو معروض
+async function loadSection(id) {
+    const s = SECTIONS[id];
+    if (s.loading) return;
+    s.loading = true;
+    s.error = false;
+    updateMoreUI(id);
+
+    const next = s.page + 1;
+    const data = await api(
+        `${BASE}${s.path}?api_key=${TMDB_API_KEY}&language=ar-SA&page=${next}`,
+        next === 1 ? id : null
+    );
+    s.loading = false;
+
+    if (data.total_pages === undefined) { // فشل الطلب
+        s.error = true;
+        updateMoreUI(id);
+        return;
+    }
+
+    s.page = next;
+    s.totalPages = data.total_pages;
+    s.total = data.total_results || 0;
+
+    const fresh = data.results.filter(i => {
+        const t = s.type || i.media_type;
+        if ((t !== "movie" && t !== "tv") || !i.poster_path) return false;
+        const k = `${t}-${i.id}`;
+        if (s.seen.has(k)) return false; // تجنب التكرار بين الصفحات
+        s.seen.add(k);
+        return true;
     });
+
+    renderGrid(id, fresh, s.type, next > 1);
+    s.shown += fresh.length;
+    if (id === "trending" && next === 1) setHero(fresh.find(i => i.backdrop_path));
+    updateMoreUI(id);
 }
 
-async function loadTV() {
-    const data = await api(`${BASE}/tv/popular?api_key=${TMDB_API_KEY}&language=ar-SA`, "tvList");
-    document.getElementById("tvList").innerHTML = "";
-    data.results.forEach(i => {
-        if (i.poster_path) { i.media_type = "tv"; document.getElementById("tvList").innerHTML += card(i); }
-    });
-}
-
-async function loadTop() {
-    const data = await api(`${BASE}/movie/top_rated?api_key=${TMDB_API_KEY}&language=ar-SA`, "topList");
-    document.getElementById("topList").innerHTML = "";
-    data.results.forEach(i => {
-        if (i.poster_path) { i.media_type = "movie"; document.getElementById("topList").innerHTML += card(i); }
-    });
-}
+/* ---------- البحث ---------- */
 
 async function searchMovies() {
     const value = document.getElementById("search").value.trim();
     if (!value) return;
 
-    const resultsContainer = document.getElementById('results');
-    showSkeletons(resultsContainer, 4);
+    const section = document.getElementById("results-section");
+    section.style.display = "block";
 
-    const data = await api(`${BASE}/search/multi?api_key=${TMDB_API_KEY}&language=ar-SA&query=${encodeURIComponent(value)}`, "results");
-    displayResults(data.results);
+    const data = await api(
+        `${BASE}/search/multi?api_key=${TMDB_API_KEY}&language=ar-SA&query=${encodeURIComponent(value)}`,
+        "results"
+    );
+    const list = data.results.filter(i => i.media_type === "movie" || i.media_type === "tv");
+    const el = document.getElementById("results");
 
-    window.scrollTo({ top: 450, behavior: "smooth" });
+    if (list.length === 0) {
+        if (!el.querySelector(".error-msg")) {
+            el.innerHTML = "<p class='error-msg'>لم يتم العثور على نتائج. تأكد من صحة الاسم.</p>";
+        }
+    } else {
+        renderGrid("results", list);
+    }
+    section.scrollIntoView({ behavior: "smooth" });
 }
 
-// دالة عرض تفاصيل المودال وتشغيل نظام السيرفرات المتطور للمسلسلات
+/* ---------- نافذة التفاصيل ---------- */
+
 async function details(item) {
+    const token = ++detailsToken;
+    normalize(item);
     activeItem = item;
-    const type = item.media_type === "tv" || item.name ? "tv" : "movie";
+    const type = item.media_type;
+
     document.getElementById("modal").style.display = "flex";
-    document.getElementById("modalPoster").src = item.poster_path ? IMAGE_BASE_URL + item.poster_path : "";
+    document.getElementById("modalPoster").src = item.poster_path ? IMAGE_BASE_URL + item.poster_path : PLACEHOLDER;
     document.getElementById("modalTitle").innerText = item.title || item.name;
-    const modalId = document.getElementById("modal-id");
-    if (modalId) modalId.innerText = `${type === "tv" ? "رقم المسلسل" : "رقم الفيلم"}: ${item.id}`;
     document.getElementById("modalOverview").innerText = item.overview || "لا يوجد وصف متوفر";
     document.getElementById("modalRate").innerText = item.vote_average ? item.vote_average.toFixed(1) : "-";
     document.getElementById("modalDate").innerText = item.release_date || item.first_air_date || "-";
-
-    if(!activeItem.media_type) activeItem.media_type = type;
-
-    const modalIframe = document.getElementById("modal-vidfast-player");
-    const controls = document.getElementById("series-controls");
-
+    document.getElementById("modalId").innerText = `${idLabel(item)}: ${item.id}`;
     updateFavButtons();
 
+    const iframe = document.getElementById("modal-vidfast-player");
+    const controls = document.getElementById("series-controls");
+
     if (type === "movie") {
-        if(controls) controls.style.display = "none";
-        modalIframe.src = `${VIDFAST_BASE_URL}/movie/${item.id}?autoplay=true&autoNext=true&muted=1&sub=ar`;
+        controls.style.display = "none";
+        iframe.src = embedUrl("movie", item.id);
     } else {
-        if(controls) controls.style.display = "flex";
-        modalIframe.src = `${VIDFAST_BASE_URL}/tv/${item.id}/1/1`;
-        setupModalSeriesControls(item.id);
+        controls.style.display = "flex";
+        iframe.src = embedUrl("tv", item.id, 1, 1);
+        setupSeriesControls(item.id, token);
     }
 
     const trailerContainer = document.getElementById("trailer");
-    showSkeletons(trailerContainer, 1);
-
     const videos = await api(`${BASE}/${type}/${item.id}/videos?api_key=${TMDB_API_KEY}&language=en-US`, "trailer");
-    const trailer = videos.results ? videos.results.find(v => v.type === "Trailer" && v.site === "YouTube") : null;
-    
+    if (token !== detailsToken) return;
+
+    const trailer = videos.results.find(v => v.type === "Trailer" && v.site === "YouTube");
     if (trailer) {
-        trailerContainer.innerHTML = `<iframe src="https://www.youtube.com/embed/${trailer.key}" allowfullscreen></iframe>`;
-    } else {
-        trailerContainer.innerHTML = "<p>لا يوجد تريلر متوفر لهذا العمل.</p>";
+        trailerContainer.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(trailer.key)}" allowfullscreen></iframe>`;
+    } else if (!trailerContainer.querySelector(".error-msg")) {
+        trailerContainer.innerHTML = "<p class='error-msg'>لا يوجد تريلر متوفر لهذا العمل.</p>";
     }
 }
 
-async function setupModalSeriesControls(tvId) {
-    const tvDetails = await api(`${BASE}/tv/${tvId}?api_key=${TMDB_API_KEY}&language=ar-SA`);
-    const seasonSelect = document.getElementById("season-select");
-    if(!seasonSelect) return;
-    
-    seasonSelect.innerHTML = "";
-    for (let s = 1; s <= tvDetails.number_of_seasons; s++) {
-        const opt = document.createElement("option");
-        opt.value = s;
-        opt.textContent = `الموسم ${s}`;
-        seasonSelect.appendChild(opt);
-    }
+/* ---------- المواسم والحلقات ---------- */
 
-    seasonSelect.onchange = () => updateModalEpisodesList(tvId, seasonSelect.value);
-    updateModalEpisodesList(tvId, 1);
+async function setupSeriesControls(tvId, token) {
+    const seasonList = document.getElementById("season-list");
+    const episodeList = document.getElementById("episode-list");
+    seasonList.innerHTML = "";
+    episodeList.innerHTML = "<p class='grid-note'>جاري تحميل الحلقات...</p>";
+    document.getElementById("episode-info").classList.remove("show");
+    document.getElementById("episode-count").textContent = "";
+
+    const tv = await api(`${BASE}/tv/${tvId}?api_key=${TMDB_API_KEY}&language=ar-SA`);
+    if (token !== detailsToken) return;
+
+    const seasons = tv.number_of_seasons || 1;
+    for (let s = 1; s <= seasons; s++) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "season-chip";
+        chip.dataset.season = s;
+        chip.textContent = `الموسم ${s}`;
+        chip.onclick = () => selectSeason(tvId, s, token, true);
+        seasonList.appendChild(chip);
+    }
+    selectSeason(tvId, 1, token, false);
 }
 
-async function updateModalEpisodesList(tvId, seasonNum) {
-    const episodeSelect = document.getElementById("episode-select");
-    if(!episodeSelect) return;
-    
-    const seasonData = await api(`${BASE}/tv/${tvId}/season/${seasonNum}?api_key=${TMDB_API_KEY}&language=ar-SA`);
-    
-    episodeSelect.innerHTML = "";
-    seasonData.episodes.forEach(ep => {
-        const opt = document.createElement("option");
-        opt.value = ep.episode_number;
-        opt.textContent = `الحلقة ${ep.episode_number}`;
-        episodeSelect.appendChild(opt);
+function selectSeason(tvId, season, token, autoplay) {
+    document.querySelectorAll(".season-chip").forEach(c => {
+        const active = Number(c.dataset.season) === Number(season);
+        c.classList.toggle("active", active);
+        if (active) c.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    });
+    loadEpisodes(tvId, season, token, autoplay);
+}
+
+async function loadEpisodes(tvId, season, token, autoplay) {
+    const grid = document.getElementById("episode-list");
+    grid.innerHTML = "<p class='grid-note'>جاري تحميل الحلقات...</p>";
+
+    const data = await api(`${BASE}/tv/${tvId}/season/${season}?api_key=${TMDB_API_KEY}&language=ar-SA`);
+    if (token !== detailsToken) return;
+
+    grid.innerHTML = "";
+    document.getElementById("episode-count").textContent =
+        data.episodes.length ? `(${data.episodes.length})` : "";
+
+    if (data.episodes.length === 0) {
+        grid.innerHTML = "<p class='grid-note'>لا توجد حلقات متاحة لهذا الموسم.</p>";
+        document.getElementById("episode-info").classList.remove("show");
+        return;
+    }
+
+    data.episodes.forEach(ep => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "episode-btn";
+        btn.textContent = ep.episode_number;
+        btn.title = ep.name || `الحلقة ${ep.episode_number}`;
+        btn.onclick = () => playEpisode(tvId, season, ep, btn, true);
+        grid.appendChild(btn);
     });
 
-    const modalIframe = document.getElementById("modal-vidfast-player");
-    episodeSelect.onchange = () => {
-        modalIframe.src = `${VIDFAST_BASE_URL}/tv/${tvId}/${seasonNum}/${episodeSelect.value}`;
-    };
+    // الحلقة الأولى: تُفعَّل مباشرة (تغيير المشغل فقط عند تبديل الموسم)
+    playEpisode(tvId, season, data.episodes[0], grid.firstElementChild, autoplay);
+}
 
-    if (seasonData.episodes.length > 0) {
-        modalIframe.src = `${VIDFAST_BASE_URL}/tv/${tvId}/${seasonNum}/1?autoplay=true&autoNext=true&muted=1&sub=ar`;
+function playEpisode(tvId, season, ep, btn, changePlayer) {
+    document.querySelectorAll(".episode-btn").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    if (changePlayer) {
+        document.getElementById("modal-vidfast-player").src =
+            embedUrl("tv", tvId, season, ep.episode_number);
     }
+    showEpisodeInfo(season, ep);
+}
+
+function showEpisodeInfo(season, ep) {
+    const box = document.getElementById("episode-info");
+    const rating = ep.vote_average ? ep.vote_average.toFixed(1) : null;
+    box.innerHTML = `
+        <div class="ep-title">${esc(ep.name || `الحلقة ${ep.episode_number}`)}</div>
+        <div class="ep-meta">
+            <span class="chip">الموسم ${esc(season)} · الحلقة ${esc(ep.episode_number)}</span>
+            ${rating ? `<span class="chip gold">⭐ ${rating}</span>` : ""}
+            <span class="chip id">رقم الحلقة (ID): ${esc(ep.id)}</span>
+        </div>
+        ${ep.overview ? `<p>${esc(ep.overview)}</p>` : ""}`;
+    box.classList.add("show");
 }
 
 function closeModal() {
+    detailsToken++; // يلغي أي طلبات ما زالت قيد التنفيذ
     document.getElementById("modal").style.display = "none";
-    document.getElementById("modal-vidfast-player").src = ""; 
+    document.getElementById("modal-vidfast-player").src = "";
     document.getElementById("trailer").innerHTML = "";
+    document.getElementById("episode-info").classList.remove("show");
 }
 
-// مستمع تحديثات المفضلة العامة لإعادة الرسم
-document.addEventListener('favUpdated', () => {
-    loadTrending();
-    loadMovies();
-    loadTV();
-    loadTop();
+/* ---------- الأحداث العامة ---------- */
+
+// نقرة واحدة تدير كل الكروت (حتى المضافة لاحقاً)
+document.addEventListener("click", e => {
+    const favBtn = e.target.closest(".fav-card-icon");
+    if (favBtn) {
+        e.stopPropagation();
+        toggleFavorite(itemsByKey.get(favBtn.dataset.fav));
+        return;
+    }
+    const cardEl = e.target.closest(".card");
+    if (cardEl) {
+        const item = itemsByKey.get(cardEl.dataset.key);
+        if (item) details(item);
+    }
 });
 
-const searchBtn = document.getElementById("searchBtn");
-const searchInput = document.getElementById("search");
+// إغلاق النافذة بالنقر خارجها أو بزر Esc
+document.getElementById("modal").addEventListener("click", e => {
+    if (e.target.id === "modal") closeModal();
+});
+document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && document.getElementById("modal").style.display !== "none") closeModal();
+});
 
-if(searchBtn) searchBtn.addEventListener("click", searchMovies);
-if(searchInput) {
-    searchInput.addEventListener("keypress", function (e) {
-        if (e.key === "Enter") searchMovies();
-    });
-}
-   
-// التشغيل والتحميل الأولي
+document.getElementById("searchBtn").addEventListener("click", searchMovies);
+document.getElementById("search").addEventListener("keypress", e => {
+    if (e.key === "Enter") searchMovies();
+});
+
+/* ---------- التشغيل الأولي ---------- */
 loadFavorites();
-loadTrending();
-loadMovies();
-loadTV();
-loadTop();
+Object.keys(SECTIONS).forEach(loadSection);
