@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>سينما الكريستال المتطور</title>
+    <title>سينما كريستال علي المتطور</title>
     <script>
         // تطبيق الثيم المحفوظ مبكراً لمنع الوميض
         (function () {
@@ -64,7 +64,7 @@
         </div>
         <!-- الشعار + زر الثيم على اليسار -->
         <div class="brand">
-            <div class="logo">CRYSTAL<span>PRO</span></div>
+            <div class="logo">CRYSTAL<span> PRO Ali</span></div>
             <button id="themeBtn" class="theme-btn" type="button" aria-label="تبديل الوضع">☀️</button>
         </div>
     </header>
@@ -86,6 +86,35 @@
             <button class="filter-btn" onclick="filterMediaType('movie', this)">الأفلام</button>
             <button class="filter-btn" onclick="filterMediaType('tv', this)">المسلسلات</button>
         </div>
+
+        <!-- فلترة بالتصنيف + الفرز حسب السنة -->
+        <div class="discover-bar">
+            <div id="genreRow" class="chip-row genre-row"></div>
+            <div class="discover-controls">
+                <label class="disc-field"><span>الفرز</span>
+                    <select id="sortSelect">
+                        <option value="pop">الأكثر شعبية</option>
+                        <option value="year_desc">السنة: الأحدث أولاً</option>
+                        <option value="year_asc">السنة: الأقدم أولاً</option>
+                        <option value="rating">الأعلى تقييماً</option>
+                    </select>
+                </label>
+                <label class="disc-field"><span>السنة</span>
+                    <select id="yearSelect"></select>
+                </label>
+                <button id="resetFilters" type="button" class="disc-reset" style="display: none;">✕ إعادة ضبط</button>
+            </div>
+        </div>
+
+        <!-- نتائج الفلترة / الفرز -->
+        <section class="section-block" id="discover-section" style="display: none;">
+            <h2 class="section-title text-neon-blue" id="discoverTitle">النتائج</h2>
+            <div id="discover" class="cards-grid"></div>
+            <div class="load-more-wrap">
+                <div class="more-status" id="discoverStatus"></div>
+                <button type="button" class="load-more-btn" id="discoverMore" disabled>عرض المزيد</button>
+            </div>
+        </section>
 
         <!-- نتائج البحث (تظهر عند البحث فقط) -->
         <section class="section-block" id="results-section" style="display: none;">
@@ -128,6 +157,7 @@
                 <div class="modal-info-side">
                     <img id="modalPoster" src="" alt="البوستر">
                     <h2 id="modalTitle">العنوان</h2>
+                    <div class="chip" id="modalType" style="margin-bottom: 8px;">النوع: -</div>
                     <div class="modal-meta">
                         <span class="chip">📅 <span id="modalDate">-</span></span>
                         <span class="chip gold">⭐ <span id="modalRate">0.0</span></span>
