@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مشاهدة VidFast</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; font-family: system-ui; }
+  .container { display: flex; flex-direction: column; height: 100vh; }
+  .player { flex: 1; position: relative; background: #000; }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
+  .bar { display: flex; gap: 8px; padding: 10px; background: #111; align-items: center; }
+  .bar input { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #333; background: #222; color: #fff; direction: ltr; }
+  .bar button { padding: 8px 16px; background: #e50914; border: none; border-radius: 6px; color: #fff; font-weight: bold; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="player">
+    <!-- تمت إزالة سمة sandbox نهائيًا -->
+    <iframe
+      id="vidfastFrame"
+      src="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar"
+      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+      allowfullscreen
+      referrerpolicy="no-referrer"
+    ></iframe>
+  </div>
+  <div class="bar">
+    <input id="urlInput" type="text" placeholder="ألصق رابط الفيلم..." value="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar">
+    <button id="goBtn">تشغيل</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const frame = document.getElementById("vidfastFrame");
+  const urlInput = document.getElementById("urlInput");
+  const goBtn = document.getElementById("goBtn");
+
+  /* 1) اعتراض النوافذ المنبثقة (أهم خطوة لحظر الإعلانات) */
+  // نستبدل دالة window.open بدالة فارغة
+  window.open = function () {
+    console.warn("[Blocker] تم حظر نافذة منبثقة");
+    return null;
+  };
+
+  // بعض الإعلانات تحاول فتح نوافذ عبر إنشاء وسم <a> ثم النقر عليه تلقائيًا
+  document.addEventListener("click", function (e) {
+    const link = e.target.closest("a");
+    // إذا كان الرابط يشير إلى خارج vidfast، نمنعه
+    if (link && link.href && !link.href.includes("vidfast")) {
+      e.preventDefault();
+      e.stopPropagation();
+      console.warn("[Blocker] تم حظر رابط إعلاني:", link.href);
+    }
+  }, true);
+
+  /* 2) تحميل الرابط الجديد عند الضغط على زر التشغيل */
+  function load(url) {
+    if (!url) return;
+    frame.src = url.trim();
+  }
+  goBtn.addEventListener("click", () => load(urlInput.value));
+  urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") load(urlInput.value);
+  });
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"> 
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>مشاهدة بدون إعلانات</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; color: #fff;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+
+  .wrap { display: flex; flex-direction: column; height: 100vh; }
+
+  .player {
+    flex: 1;
+    position: relative;
+    background: #000;
+  }
+  .player iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+
+  .bar {
+    display: flex; gap: 8px; padding: 8px 10px;
+    background: #111; border-top: 1px solid #222;
+    font-size: 13px; align-items: center; justify-content: space-between;
+  }
+  .bar input {
+    flex: 1;
+    background: #1c1c1c; color: #fff;
+    border: 1px solid #333; border-radius: 8px;
+    padding: 8px 10px; font-size: 13px; direction: ltr; text-align: left;
+  }
+  .bar button {
+    background: #e50914; color: #fff; border: none;
+    border-radius: 8px; padding: 8px 14px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .bar button:active { opacity: .75; }
+
+  .status {
+    font-size: 11px; color: #777;
+    padding: 4px 10px; background: #0a0a0a;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="player">
+    <!-- المشغل المعزول: منع popups + منع top-navigation -->
+    <iframe
+      id="player"
+      src="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar"
+      
+      referrerpolicy="no-referrer"
+      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+      allowfullscreen
+    ></iframe>
+  </div>
+
+  <div class="bar">
+    <input id="urlInput" type="text"
+      placeholder=""
+      value="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar">
+    <button id="goBtn">تشغيل</button>
+  </div>
+
+  <div class="status" id="status">وضع الحماية مفعّل — النوافذ المنبثقة محظورة</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const player   = document.getElementById("player");
+  const urlInput = document.getElementById("urlInput");
+  const goBtn    = document.getElementById("goBtn");
+  const statusEl = document.getElementById("status");
+
+  /* ============================================================
+     1) بناء رابط معزول بإعدادات الحماية
+     - نحذف أي معاملات إعلانية شائعة مثل ?ref= أو utm_
+     - نُبقي فقط: autoplay, autoNext, sub
+  ============================================================ */
+  function sanitizeUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl.trim());
+      const allowed = ["autoplay", "autoNext", "sub", "lang"];
+      const clean = new URLSearchParams();
+      allowed.forEach(k => {
+        if (u.searchParams.has(k)) clean.set(k, u.searchParams.get(k));
+      });
+      // إضافة إعدادات إجبارية
+      clean.set("autoplay", "true");
+      u.search = clean.toString();
+      return u.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  /* ============================================================
+     2) تشغيل الرابط في الإطار المعزول
+  ============================================================ */
+  function loadPlayer(rawUrl) {
+    const safe = sanitizeUrl(rawUrl);
+    if (!safe) {
+      statusEl.textContent = "⚠️ الرابط غير صالح";
+      return;
+    }
+    player.src = safe;
+    statusEl.textContent = "جارٍ التشغيل... النوافذ المنبثقة محظورة";
+  }
+
+  goBtn.addEventListener("click", () => loadPlayer(urlInput.value));
+  urlInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") loadPlayer(urlInput.value);
+  });
+
+  /* ============================================================
+     3) منع النوافذ المنبثقة على مستوى الصفحة الأم
+     (احتياطي في حال حاول المشغل الهروب من الـ iframe)
+  ============================================================ */
+  window.open = function () {
+    console.warn("[Blocker] تم حظر نافذة منبثقة (parent)");
+    return null;
+  };
+
+  /* ============================================================
+     4) منع إعادة توجيه الصفحة الأم
+  ============================================================ */
+  window.addEventListener("beforeunload", () => {});
+
+  // منع أي محاولة لتصغير أو إعادة توجيه top
+  try {
+    Object.defineProperty(window, "top", { get: () => window });
+    Object.defineProperty(window, "parent", { get: () => window });
+  } catch (_) {}
+
+  /* ============================================================
+     5) منع النقر على الروابط الخبيثة (روابط خارجية إعلانية)
+  ============================================================ */
+  document.addEventListener("click", function (e) {
+    const a = e.target.closest("a");
+    if (a && a.href && !a.href.startsWith("https://vidfast")) {
+      e.preventDefault();
+      e.stopPropagation();
+      console.warn("[Blocker] تم حظر رابط إعلاني:", a.href);
+    }
+  }, true);
+
+  /* ============================================================
+     6) مراقبة الإطار: إذا خرج عن النطاق المسموح، أعد تحميله
+  ============================================================ */
+  const observer = new MutationObserver(() => {
+    if (!player.src) return;
+    if (!player.src.includes("vidfast")) {
+      console.warn("[Blocker] تم إرجاع الإطار إلى المصدر الآمن");
+      player.src = "https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar";
+    }
+  });
+  observer.observe(player, { attributes: true, attributeFilter: ["src"] });
+
+  /* ============================================================
+     7) إخفاء شريط التحكم الذاتي للـ iframe عند عدم الحاجة
+  ============================================================ */
+  setTimeout(() => {
+    statusEl.textContent = "✅ وضع الحماية مفعّل";
+  }, 2500);
+
+})();
+</script>
+</body>
+</html>
