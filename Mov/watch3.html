@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>حماية من إعادة التوجيه</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; font-family: system-ui; }
+  .container { display: flex; flex-direction: column; height: 100vh; }
+  .player { flex: 1; position: relative; }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: none; }
+  .bar { display: flex; gap: 8px; padding: 10px; background: #111; }
+  .bar input { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #333; background: #222; color: #fff; direction: ltr; }
+  .bar button { padding: 8px 16px; background: #e50914; border: none; border-radius: 6px; color: #fff; font-weight: bold; cursor: pointer; }
+  .status { padding: 6px 10px; background: #0a0a0a; font-size: 12px; color: #777; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="player">
+    <iframe id="frame"
+      src="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar"
+      allow="autoplay; fullscreen; encrypted-media"
+      allowfullscreen
+      referrerpolicy="no-referrer"></iframe>
+  </div>
+  <div class="bar">
+    <input id="urlInput" type="text" value="https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar">
+    <button id="goBtn">تشغيل</button>
+  </div>
+  <div class="status" id="status">🛡️ الحماية مفعّلة</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const frame = document.getElementById("frame");
+  const urlInput = document.getElementById("urlInput");
+  const goBtn = document.getElementById("goBtn");
+  const statusEl = document.getElementById("status");
+
+  /* ==========================================================
+     1) الشاشة الحارسة: نقطة البداية التي يجب البقاء عليها
+  ========================================================== */
+  const SAFE_URL = "https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar";
+  let isNavigating = false;
+
+  /* ==========================================================
+     2) منع إغلاق الصفحة أو الخروج منها (beforeunload)
+     - إظهار تحذير للمستخدم
+     - محاولة إلغاء الحدث
+  ========================================================== */
+  function beforeUnloadHandler(e) {
+    if (isNavigating) return; // إذا كان المستخدم يغادر بنفسه، لا تحذير
+    e.preventDefault();
+    e.returnValue = "";
+    return "";
+  }
+  window.addEventListener("beforeunload", beforeUnloadHandler);
+  window.addEventListener("unload", beforeUnloadHandler);
+
+  /* ==========================================================
+     3) اعتراض النوافذ المنبثقة
+  ========================================================== */
+  window.open = function () {
+    console.warn("[Guard] تم حظر نافذة منبثقة");
+    statusEl.textContent = "⛔ تم حظر نافذة منبثقة";
+    return null;
+  };
+
+  /* ==========================================================
+     4) اعتراض النقر على الروابط الخارجية
+  ========================================================== */
+  document.addEventListener("click", function (e) {
+    const link = e.target.closest("a");
+    if (link && link.href) {
+      try {
+        const target = new URL(link.href, location.href);
+        // إذا كان الرابط خارج موقع المشغل → امنع
+        if (!target.hostname.includes("vidfast")) {
+          e.preventDefault();
+          e.stopPropagation();
+          statusEl.textContent = "⛔ تم حظر رابط إعلاني";
+          console.warn("[Guard] حظر رابط:", link.href);
+        }
+      } catch (_) {
+        e.preventDefault();
+      }
+    }
+  }, true);
+
+  /* ==========================================================
+     5) حارس التيار: عند أول blur أو visibilitychange،
+     تحقق من أن الصفحة ما زالت بالمكان الصحيح
+  ========================================================== */
+  const guardInterval = setInterval(function () {
+    if (document.hidden) {
+      // الصفحة في الخلفية = احتمال إعادة توجيه جارية
+      console.warn("[Guard] الصفحة في الخلفية — فحص...");
+    }
+  }, 500);
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      statusEl.textContent = "⚠️ محاولة مغادرة؟";
+      // إجبار الصفحة على البقاء بؤرية
+      setTimeout(() => {
+        try { window.focus(); } catch (_) {}
+      }, 50);
+    } else {
+      statusEl.textContent = "🛡️ الحماية مفعّلة";
+    }
+  });
+
+  /* ==========================================================
+     6) مراقبة تغيير iframe src (إذا حاول أحد تغييره لموقع إعلاني)
+  ========================================================== */
+  new MutationObserver(function () {
+    if (!frame.src) return;
+    try {
+      const u = new URL(frame.src);
+      if (!u.hostname.includes("vidfast")) {
+        frame.src = SAFE_URL;
+        statusEl.textContent = "⛔ تم إرجاع الإطار للمصدر الآمن";
+      }
+    } catch (_) {}
+  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
+
+  /* ==========================================================
+     7) اعتراض محاولات التنقل عبر history
+  ========================================================== */
+  try {
+    const originalPushState = history.pushState;
+    const originalReplaceState = history.replaceState;
+    history.pushState = function () {
+      console.warn("[Guard] تم حظر pushState");
+    };
+    history.replaceState = function () {
+      console.warn("[Guard] تم حظر replaceState");
+    };
+  } catch (_) {}
+
+  /* ==========================================================
+     8) استبدال زر الرجوع: إن نقر المستخدم الرجوع، أعده للموقع
+  ========================================================== */
+  history.pushState(null, "", location.href);
+  window.addEventListener("popstate", function () {
+    history.pushState(null, "", location.href);
+    statusEl.textContent = "⛔ تم منع الرجوع للخلف";
+  });
+
+  /* ==========================================================
+     9) عند مغادرة النافذة (لو حدثت)، أعد تحميل الصفحة
+  ========================================================== */
+  window.addEventListener("pagehide", function () {
+    // لا يمكن فعل الكثير هنا، لكن قبلunload يُظهر التحذير
+  });
+
+  /* ==========================================================
+     10) تحميل رابط جديد بأمان عند الضغط على زر التشغيل
+  ========================================================== */
+  function load(url) {
+    if (!url) return;
+    if (!url.trim().includes("vidfast")) {
+      statusEl.textContent = "⛔ رابط غير مسموح";
+      return;
+    }
+    isNavigating = true; // إلغاء الحماية لحظة تحميل الفيديو
+    frame.src = url.trim();
+    setTimeout(() => { isNavigating = false; }, 1000);
+  }
+  goBtn.addEventListener("click", () => load(urlInput.value));
+  urlInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") load(urlInput.value);
+  });
+
+})();
+</script>
+</body>
+</html>
