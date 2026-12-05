@@ -31,151 +31,183 @@
   <div class="status" id="status">🛡️ الحماية مفعّلة</div>
 </div>
 
-<script>
-(function () {
+<script>   (function () {
   "use strict";
 
-  const frame = document.getElementById("frame");
-  const urlInput = document.getElementById("urlInput");
-  const goBtn = document.getElementById("goBtn");
-  const statusEl = document.getElementById("status");
+  /* ============================================================
+     1) القوائم
+  ============================================================ */
+  // النطاقات المسموح بها فقط (white list)
+  const ALLOWED_DOMAINS = [
+    "vidfast.vc",
+    "vidfast.pro",
+    "vidfast.in",
+    "vidfast.net",
+    "vidfast.to"
+  ];
 
-  /* ==========================================================
-     1) الشاشة الحارسة: نقطة البداية التي يجب البقاء عليها
-  ========================================================== */
-  const SAFE_URL = "https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar";
-  let isNavigating = false;
+  // TLDs ونطاقات مشبوهة تُحظر فورًا (black list)
+  const BLOCKED_PATTERNS = [
+    /\.qpon$/i,      // ← نطاق الإعلان الذي أرسلته
+    /\.top$/i,
+    /\.xyz$/i,
+    /\.click$/i,
+    /\.loan$/i,
+    /\.work$/i,
+    /\.gq$/i,
+    /\.tk$/i,
+    /\.ml$/i,
+    /\.cf$/i,
+    /\.ga$/i,
+    /doveyzoetic/i,  // ← نطاق الإعلان المحدد
+    /\.qpon\//i
+  ];
 
-  /* ==========================================================
-     2) منع إغلاق الصفحة أو الخروج منها (beforeunload)
-     - إظهار تحذير للمستخدم
-     - محاولة إلغاء الحدث
-  ========================================================== */
-  function beforeUnloadHandler(e) {
-    if (isNavigating) return; // إذا كان المستخدم يغادر بنفسه، لا تحذير
-    e.preventDefault();
-    e.returnValue = "";
-    return "";
+  // نطاقات تتبع إعلاني معروفة (يمكنك التوسيع)
+  const AD_TRACKERS = [
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google",
+    "popads.net",
+    "popcash.net",
+    "propellerads.com",
+    "onclickads.net",
+    "adcash.com",
+    "clickadu.com"
+  ];
+
+  /* ============================================================
+     2) دالة فحص الروابط
+  ============================================================ */
+  function shouldBlock(url) {
+    if (!url) return true;
+    try {
+      const u = new URL(url, location.href);
+      const host = u.hostname.toLowerCase();
+      const fullUrl = url.toLowerCase();
+
+      // إذا كان النطاق في القائمة السوداء → احظر
+      for (const pattern of BLOCKED_PATTERNS) {
+        if (pattern.test(host) || pattern.test(fullUrl)) {
+          console.warn("[AdBlock] حظر نطاق مشبوه:", host);
+          return true;
+        }
+      }
+
+      // إذا كان من شبكة تتبع معروفة → احظر
+      for (const tracker of AD_TRACKERS) {
+        if (host.includes(tracker)) {
+          console.warn("[AdBlock] حظر متتبع إعلاني:", host);
+          return true;
+        }
+      }
+
+      // إذا لم يكن ضمن القائمة البيضاء → احظر
+      const isAllowed = ALLOWED_DOMAINS.some(d => host === d || host.endsWith("." + d));
+      if (!isAllowed) {
+        console.warn("[AdBlock] حظر نطاق غير مسموح:", host);
+        return true;
+      }
+
+      return false;
+    } catch (_) {
+      return true; // أي رابط غير صالح → احظر
+    }
   }
-  window.addEventListener("beforeunload", beforeUnloadHandler);
-  window.addEventListener("unload", beforeUnloadHandler);
 
-  /* ==========================================================
-     3) اعتراض النوافذ المنبثقة
-  ========================================================== */
-  window.open = function () {
-    console.warn("[Guard] تم حظر نافذة منبثقة");
-    statusEl.textContent = "⛔ تم حظر نافذة منبثقة";
-    return null;
+  /* ============================================================
+     3) اعتراض window.open (النوافذ المنبثقة)
+  ============================================================ */
+  const realOpen = window.open;
+  window.open = function (url, target, features) {
+    if (shouldBlock(url)) {
+      console.warn("[AdBlock] حظر popup:", url);
+      return null;
+    }
+    return realOpen.call(window, url, target, features);
   };
 
-  /* ==========================================================
-     4) اعتراض النقر على الروابط الخارجية
-  ========================================================== */
+  /* ============================================================
+     4) اعتراض النقر على الروابط
+  ============================================================ */
   document.addEventListener("click", function (e) {
-    const link = e.target.closest("a");
-    if (link && link.href) {
-      try {
-        const target = new URL(link.href, location.href);
-        // إذا كان الرابط خارج موقع المشغل → امنع
-        if (!target.hostname.includes("vidfast")) {
-          e.preventDefault();
-          e.stopPropagation();
-          statusEl.textContent = "⛔ تم حظر رابط إعلاني";
-          console.warn("[Guard] حظر رابط:", link.href);
-        }
-      } catch (_) {
-        e.preventDefault();
-      }
+    const a = e.target.closest("a");
+    if (a && a.href && shouldBlock(a.href)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return false;
     }
   }, true);
 
-  /* ==========================================================
-     5) حارس التيار: عند أول blur أو visibilitychange،
-     تحقق من أن الصفحة ما زالت بالمكان الصحيح
-  ========================================================== */
-  const guardInterval = setInterval(function () {
-    if (document.hidden) {
-      // الصفحة في الخلفية = احتمال إعادة توجيه جارية
-      console.warn("[Guard] الصفحة في الخلفية — فحص...");
-    }
-  }, 500);
+  /* ============================================================
+     5) اعتراض location.assign / replace / href
+  ============================================================ */
+  // ملاحظة: لا يمكن حظر location.href مباشرة، لكن يمكن
+  // رصد التغيير عبر beforeunload وإعادة التوجيه
+  const originalAssign = window.location.assign.bind(window.location);
+  const originalReplace = window.location.replace.bind(window.location);
 
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) {
-      statusEl.textContent = "⚠️ محاولة مغادرة؟";
-      // إجبار الصفحة على البقاء بؤرية
-      setTimeout(() => {
-        try { window.focus(); } catch (_) {}
-      }, 50);
-    } else {
-      statusEl.textContent = "🛡️ الحماية مفعّلة";
-    }
-  });
-
-  /* ==========================================================
-     6) مراقبة تغيير iframe src (إذا حاول أحد تغييره لموقع إعلاني)
-  ========================================================== */
-  new MutationObserver(function () {
-    if (!frame.src) return;
-    try {
-      const u = new URL(frame.src);
-      if (!u.hostname.includes("vidfast")) {
-        frame.src = SAFE_URL;
-        statusEl.textContent = "⛔ تم إرجاع الإطار للمصدر الآمن";
-      }
-    } catch (_) {}
-  }).observe(frame, { attributes: true, attributeFilter: ["src"] });
-
-  /* ==========================================================
-     7) اعتراض محاولات التنقل عبر history
-  ========================================================== */
   try {
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-    history.pushState = function () {
-      console.warn("[Guard] تم حظر pushState");
+    window.location.assign = function (url) {
+      if (shouldBlock(url)) {
+        console.warn("[AdBlock] حظر location.assign:", url);
+        return;
+      }
+      return originalAssign(url);
     };
-    history.replaceState = function () {
-      console.warn("[Guard] تم حظر replaceState");
+    window.location.replace = function (url) {
+      if (shouldBlock(url)) {
+        console.warn("[AdBlock] حظر location.replace:", url);
+        return;
+      }
+      return originalReplace(url);
     };
   } catch (_) {}
 
-  /* ==========================================================
-     8) استبدال زر الرجوع: إن نقر المستخدم الرجوع، أعده للموقع
-  ========================================================== */
-  history.pushState(null, "", location.href);
-  window.addEventListener("popstate", function () {
-    history.pushState(null, "", location.href);
-    statusEl.textContent = "⛔ تم منع الرجوع للخلف";
-  });
-
-  /* ==========================================================
-     9) عند مغادرة النافذة (لو حدثت)، أعد تحميل الصفحة
-  ========================================================== */
-  window.addEventListener("pagehide", function () {
-    // لا يمكن فعل الكثير هنا، لكن قبلunload يُظهر التحذير
-  });
-
-  /* ==========================================================
-     10) تحميل رابط جديد بأمان عند الضغط على زر التشغيل
-  ========================================================== */
-  function load(url) {
-    if (!url) return;
-    if (!url.trim().includes("vidfast")) {
-      statusEl.textContent = "⛔ رابط غير مسموح";
-      return;
-    }
-    isNavigating = true; // إلغاء الحماية لحظة تحميل الفيديو
-    frame.src = url.trim();
-    setTimeout(() => { isNavigating = false; }, 1000);
+  /* ============================================================
+     6) حماية iframe: منع أي تنقل خارجي
+  ============================================================ */
+  const frame = document.getElementById("frame");
+  if (frame) {
+    const observer = new MutationObserver(function () {
+      if (frame.src && shouldBlock(frame.src)) {
+        console.warn("[AdBlock] محاولة تغيير iframe لنطاق محظور");
+        frame.src = "https://vidfast.vc/movie/1379537?autoplay=true&autoNext=true&sub=ar";
+      }
+    });
+    observer.observe(frame, { attributes: true, attributeFilter: ["src"] });
   }
-  goBtn.addEventListener("click", () => load(urlInput.value));
-  urlInput.addEventListener("keydown", e => {
-    if (e.key === "Enter") load(urlInput.value);
-  });
 
-})();
-</script>
+  /* ============================================================
+     7) اعتراض fetch و XHR للطلبات الإعلانية (اختياري)
+  ============================================================ */
+  const realFetch = window.fetch;
+  window.fetch = function (input, init) {
+    const url = typeof input === "string" ? input : input.url;
+    if (shouldBlock(url)) {
+      console.warn("[AdBlock] حظر fetch:", url);
+      return Promise.reject(new Error("Blocked by adblock"));
+    }
+    return realFetch.call(this, input, init);
+  };
+
+  const RealXHR = window.XMLHttpRequest;
+  window.XMLHttpRequest = function () {
+    const xhr = new RealXHR();
+    const realOpen = xhr.open;
+    xhr.open = function (method, url, ...args) {
+      if (shouldBlock(url)) {
+        console.warn("[AdBlock] حظر XHR:", url);
+        throw new Error("Blocked by adblock");
+      }
+      return realOpen.call(this, method, url, ...args);
+    };
+    return xhr;
+  };
+
+  console.log("[AdBlock] الحماية جاهزة — يحظر *.qpon و" + AD_TRACKERS.length + " متتبعًا");
+})(); </script>
 </body>
 </html>
