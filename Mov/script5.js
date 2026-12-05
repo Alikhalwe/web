@@ -1,7 +1,7 @@
 // ⚠️ يُفضّل إنشاء مفتاح TMDB جديد وإلغاء القديم، لأن المفتاح ظاهر لأي زائر
 const TMDB_API_KEY = "ef74cc8c3cb7f6100ffe47b9d59feada";
 const BASE = "https://api.themoviedb.org/3";
-const VIDFAST_BASE_URL = "https://vidfast.vc";
+const VIDFAST_BASE_URL = "https://vidsrc2.ru/embed";
 const IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500";
 const BACKDROP_BASE_URL = "https://image.tmdb.org/t/p/w1280";
 const PLACEHOLDER = "https://placehold.co/500x750?text=No+Image";
