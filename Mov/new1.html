@@ -52,6 +52,50 @@
         }
         .load-more-btn:disabled { opacity: 0.5; cursor: wait; }
         .hero-section { background-color: var(--bg-card); }
+
+        /* --- التعديلات الجديدة --- */
+        /* 1. تكبير حجم الإطار */
+        .modal-video-wrap {
+            width: 100%;
+            max-width: 100%;
+            height: 600px; /* ارتفاع أكبر */
+        }
+        .modal-video-wrap iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+        @media (max-width: 768px) {
+            .modal-video-wrap {
+                height: 400px; /* ارتفاع مناسب للجوال */
+            }
+        }
+
+        /* 2. زر المشاركة */
+        .share-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--neon-blue);
+            color: #000;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: 700;
+            font-size: 14px;
+            margin-top: 10px;
+            transition: all 0.3s ease;
+        }
+        .share-btn:hover {
+            background: #fff;
+            color: var(--neon-blue);
+            box-shadow: var(--glow-shadow-blue);
+        }
+        .share-btn svg {
+            width: 18px;
+            height: 18px;
+        }
     </style>
 </head>
 <body>
@@ -111,8 +155,8 @@
             <h2 class="section-title text-neon-blue" id="discoverTitle">النتائج</h2>
             <div id="discover" class="cards-grid"></div>
             <div class="load-more-wrap">
-                <div class="more-status" id="discoverStatus"></div>
-                <button type="button" class="load-more-btn" id="discoverMore" disabled>عرض المزيد</button>
+                <button id="discoverMore" class="load-more-btn">عرض المزيد</button>
+                <span id="discoverStatus" class="more-status"></span>
             </div>
         </section>
 
@@ -174,6 +218,18 @@
                         <iframe id="modal-vidfast-player" src="" allowfullscreen></iframe>
                     </div>
 
+                    <!-- زر المشاركة الجديد -->
+                    <button id="shareBtn" class="share-btn" type="button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="18" cy="5" r="3"></circle>
+                            <circle cx="6" cy="12" r="3"></circle>
+                            <circle cx="18" cy="19" r="3"></circle>
+                            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                        </svg>
+                        مشاركة الفيديو
+                    </button>
+
                     <div id="series-controls" class="series-panel" style="display: none;">
                         <div>
                             <div class="series-label">📺 المواسم</div>
@@ -199,5 +255,47 @@
         window.open = function () { return null; };
     </script>
     <script src="script5.js"></script>
+
+    <!-- سكربت المشاركة الجديد -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const shareBtn = document.getElementById('shareBtn');
+            if (shareBtn) {
+                shareBtn.addEventListener('click', async function() {
+                    const iframe = document.getElementById('modal-vidfast-player');
+                    if (!iframe || !iframe.src || iframe.src === 'about:blank' || iframe.src === window.location.href) {
+                        alert('لا يوجد فيديو نشط للمشاركة.');
+                        return;
+                    }
+                    const videoUrl = iframe.src;
+                    const shareData = {
+                        title: 'مشاهدة فيديو',
+                        text: 'شاهد هذا الفيديو على سينما كريستال',
+                        url: videoUrl
+                    };
+
+                    // استخدام Web Share API إذا كانت متاحة
+                    if (navigator.share) {
+                        try {
+                            await navigator.share(shareData);
+                            console.log('تمت المشاركة بنجاح');
+                        } catch (err) {
+                            console.error('فشلت المشاركة:', err);
+                            // في حالة فشل المشاركة (مثلاً إلغاء المستخدم)، لا نفعل شيئاً
+                        }
+                    } else {
+                        // خيار احتياطي: نسخ الرابط إلى الحافظة
+                        try {
+                            await navigator.clipboard.writeText(videoUrl);
+                            alert('تم نسخ رابط الفيديو إلى الحافظة!');
+                        } catch (err) {
+                            // إذا فشل النسخ، نعرض الرابط في نافذة منبثقة
+                            prompt('انسخ رابط الفيديو يدوياً:', videoUrl);
+                        }
+                    }
+                });
+            }
+        });
+    </script>
 </body>
 </html>
