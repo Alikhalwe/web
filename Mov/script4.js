@@ -225,10 +225,68 @@ function readSubLang() {
     return SUB_LANGS.some(l => l.code === v) ? v : "ar";
 }
 
+// قائمة الترجمات المتاحة لكل عمل: https://vidfast.vc/wyzie?id={رقم TMDB}
+// تُرجع مصفوفة {display, language, url}. نستخدمها لإظهار اللغات الموجودة فعلاً واختيار بديل تلقائي.
+const SUB_API_URL = "https://vidfast.vc/wyzie";
+const AR_NAMES = {
+    ar: "العربية", en: "English", fr: "Français", es: "Español", tr: "Türkçe", de: "Deutsch",
+    ro: "الرومانية", et: "الإستونية", pt: "البرتغالية", sq: "الألبانية", uk: "الأوكرانية", el: "اليونانية",
+    id: "الإندونيسية", fa: "الفارسية", hr: "الكرواتية", vi: "الفيتنامية", cs: "التشيكية", bg: "البلغارية",
+    mn: "المنغولية", pb: "البرتغالية (البرازيل)", sk: "السلوفاكية", ja: "اليابانية", ms: "الملايو",
+    zh: "الصينية المبسطة", ko: "الكورية", pl: "البولندية", ea: "الإسبانية (أمريكا اللاتينية)",
+    sp: "الإسبانية (أوروبا)", zt: "الصينية التقليدية", lv: "اللاتفية", it: "الإيطالية", ru: "الروسية",
+    nl: "الهولندية", he: "العبرية", hi: "الهندية", th: "التايلاندية", sv: "السويدية", da: "الدنماركية",
+    fi: "الفنلندية", no: "النرويجية", hu: "المجرية", sr: "الصربية", sl: "السلوفينية", lt: "الليتوانية"
+};
+const subCache = new Map();   // "type-id" -> {langs:{code:{display}}}
+let subApiDown = false;       // يتحول true إن مُنع الوصول للخدمة (مثل CORS) فلا نكرر المحاولة
+let lastSubInfo = null;       // آخر قائمة ترجمات للعمل المعروض
+let lastPick = null;          // اللغة المرسلة للمشغل فعلياً
+let playTok = 0;              // لإلغاء تحميل مشغل قديم عند تغيير الحلقة بسرعة
+
+const subKey = (type, id) => `${type}-${id}`;
+const subLabel = code => AR_NAMES[code] ||
+    (lastSubInfo && lastSubInfo.langs[code] ? lastSubInfo.langs[code].display : code);
+
+async function fetchSubs(type, id) {
+    const key = subKey(type, id);
+    if (subCache.has(key)) return subCache.get(key);
+    if (subApiDown) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+        const res = await fetch(`${SUB_API_URL}?id=${encodeURIComponent(id)}`, { signal: ctrl.signal });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const arr = await res.json();
+        if (!Array.isArray(arr)) throw new Error("bad response");
+        const langs = {};
+        arr.forEach(x => {
+            if (x && x.language && !langs[x.language]) langs[x.language] = { display: x.display || x.language };
+        });
+        const info = { langs };
+        subCache.set(key, info);
+        return info;
+    } catch (e) {
+        if (e.name !== "AbortError") subApiDown = true; // خطأ شبكة/CORS: لا فائدة من التكرار
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// اللغة المطلوبة إن توفرت، وإلا الإنجليزية، وإلا أول لغة متاحة
+function pickSub(info) {
+    if (!info) return null;
+    const codes = Object.keys(info.langs);
+    if (!codes.length) return null;
+    const code = codes.includes(subLang) ? subLang : (codes.includes("en") ? "en" : codes[0]);
+    return { code, fellBack: code !== subLang };
+}
+
 // مُعاملات المشغل الموثقة: autoPlay، sub (لغة الترجمة)، nextButton/autoNext للمسلسلات.
 // لا نرسل muted، فيعمل الصوت طبيعياً.
-function embedUrl(type, id, season, episode) {
-    const p = new URLSearchParams({ autoPlay: "true", sub: subLang });
+function embedUrl(type, id, season, episode, pick) {
+    const p = new URLSearchParams({ autoPlay: "true", sub: pick ? pick.code : subLang });
     if (type === "tv") {
         p.set("nextButton", "true");
         p.set("autoNext", "true");
@@ -238,28 +296,68 @@ function embedUrl(type, id, season, episode) {
         : `${VIDFAST_BASE_URL}/tv/${id}/${season}/${episode}?${p}`;
 }
 
-// يضبط مصدر المشغل ويتذكر ما يعرضه حالياً
-function setPlayer(type, id, season, episode) {
+// يفحص الترجمات المتاحة (بحد أقصى 3 ثوانٍ انتظاراً) ثم يشغّل بأفضل لغة
+async function setPlayer(type, id, season, episode) {
     currentPlay = { type, id, season, episode };
-    document.getElementById("modal-vidfast-player").src = embedUrl(type, id, season, episode);
+    const tok = ++playTok;
+    let info = null;
+    const key = subKey(type, id);
+    if (subCache.has(key)) info = subCache.get(key);
+    else if (!subApiDown) {
+        info = await Promise.race([
+            fetchSubs(type, id),
+            new Promise(r => setTimeout(() => r(null), 3000))
+        ]);
+    }
+    if (tok !== playTok) return; // اختار المستخدم حلقة أخرى أو أغلق النافذة
+    const pick = pickSub(info);
+    document.getElementById("modal-vidfast-player").src = embedUrl(type, id, season, episode, pick);
+    updateSubStatus(info, pick);
 }
 
+function updateSubStatus(info, pick) {
+    lastSubInfo = info;
+    lastPick = pick;
+    const el = document.getElementById("subStatus");
+    if (el) {
+        el.className = "sub-status";
+        if (pick && pick.fellBack) {
+            el.classList.add("warn");
+            el.textContent = `⚠️ ترجمة ${subLabel(subLang)} غير متوفرة لهذا العمل، تم اختيار ${subLabel(pick.code)} تلقائياً.`;
+        } else if (pick) {
+            el.classList.add("ok");
+            el.textContent = `✓ ترجمة ${subLabel(pick.code)} متوفرة (${Object.keys(info.langs).length} لغات متاحة لهذا العمل).`;
+        } else {
+            el.textContent = subApiDown ? "تعذر فحص توفر الترجمات، يعمل المشغل بإعداداته الافتراضية." : "";
+        }
+    }
+    renderSubChips();
+}
+
+// عند توفر القائمة نعرض اللغات الموجودة فعلاً (العربية ثم الإنجليزية أولاً)، وإلا اللغات الستة الافتراضية
 function renderSubChips() {
     const row = document.getElementById("subRow");
     if (!row) return;
-    row.innerHTML = SUB_LANGS.map(l =>
-        `<button type="button" class="sub-chip ${l.code === subLang ? "active" : ""}" data-sub="${l.code}">${l.label}</button>`
+    let list = SUB_LANGS;
+    if (lastSubInfo && Object.keys(lastSubInfo.langs).length) {
+        const codes = Object.keys(lastSubInfo.langs);
+        const first = ["ar", "en"].filter(c => codes.includes(c));
+        list = first.concat(codes.filter(c => !first.includes(c))).map(c => ({ code: c, label: subLabel(c) }));
+    }
+    const active = lastPick ? lastPick.code : subLang;
+    row.innerHTML = list.map(l =>
+        `<button type="button" class="sub-chip ${l.code === active ? "active" : ""}" data-sub="${esc(l.code)}">${esc(l.label)}</button>`
     ).join("");
 }
 
 function changeSubLang(code) {
-    if (code === subLang) return;
     subLang = code;
     lsSet(pkey("sub"), subLang);
-    renderSubChips();
     if (currentPlay) { // أعد تحميل نفس الفيلم/الحلقة بالترجمة الجديدة
         const c = currentPlay;
         setPlayer(c.type, c.id, c.season, c.episode);
+    } else {
+        renderSubChips();
     }
 }
 
@@ -1216,6 +1314,9 @@ function closeModal() {
     document.getElementById("modal").style.display = "none";
     document.getElementById("modal-vidfast-player").src = "";
     currentPlay = null;
+    playTok++;
+    lastSubInfo = null;
+    lastPick = null;
     document.getElementById("trailer").innerHTML = "";
     document.getElementById("castList").innerHTML = "";
     document.getElementById("similarList").innerHTML = "";

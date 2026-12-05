@@ -1299,3 +1299,9 @@ html[data-theme="light"] .search-box { border-color: var(--card-border); }
 
 .similar-filter { margin: 4px 0 10px; }
 .plat-line { color: var(--neon-purple) !important; font-size: 11px !important; }
+
+/* ---------- حالة الترجمة المتاحة ---------- */
+.sub-status { font-size: 12px; margin-top: 8px; line-height: 1.8; color: var(--text-muted); }
+.sub-status:empty { display: none; }
+.sub-status.ok { color: var(--neon-cyan); }
+.sub-status.warn { color: var(--neon-gold); }
