@@ -2,6 +2,9 @@
 const TMDB_API_KEY = "ef74cc8c3cb7f6100ffe47b9d59feada";
 const BASE = "https://api.themoviedb.org/3";
 const VIDFAST_BASE_URL = "https://vidfast.vc";
+// رابط خادم المعاينة (Cloudflare Worker). اتركه فارغاً لاستعمال رابط الموقع مباشرة
+// مثال: "https://crystal-share.اسمك.workers.dev/"
+const SHARE_BASE_URL = "";
 const IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500";
 const BACKDROP_BASE_URL = "https://image.tmdb.org/t/p/w1280";
 const PLACEHOLDER = "https://placehold.co/500x750?text=No+Image";
@@ -386,7 +389,7 @@ function showToast(msg) {
 
 // رابط يفتح نفس العمل (والموسم/الحلقة) مباشرة عند من يستلمه
 function buildShareUrl() {
-    const base = location.href.split(/[?#]/)[0];
+    const base = SHARE_BASE_URL || location.href.split(/[?#]/)[0];
     if (!activeItem) return base;
     const p = new URLSearchParams({ t: activeItem.media_type, id: activeItem.id });
     if (activeItem.media_type === "tv" && currentPlay && currentPlay.season) {
