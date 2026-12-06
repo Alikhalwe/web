@@ -399,11 +399,11 @@ function buildShareUrl() {
 }
 
 function shareText() {
-    if (!activeItem) return "CRYSTALPRO";
+    if (!activeItem) return "CRYSTAL Ali";
     const title = activeItem.title || activeItem.name || "";
     const ep = activeItem.media_type === "tv" && currentPlay && currentPlay.season
         ? ` (الموسم ${currentPlay.season} · الحلقة ${currentPlay.episode})` : "";
-    return `${title}${ep} — شاهد على CRYSTALPRO`;
+    return `${title}${ep} — شاهد على CRYSTAL Ali`;
 }
 
 async function copyText(text) {
@@ -426,17 +426,38 @@ async function copyText(text) {
     }
 }
 
+// صورة الفيلم كملف جاهز للمشاركة (تُحمَّل مسبقاً حتى لا يضيع إذن الضغط)
+const posterFiles = new Map();
+function getPosterFile(item) {
+    if (!item || !item.poster_path) return Promise.resolve(null);
+    const key = keyOf(item);
+    if (!posterFiles.has(key)) {
+        posterFiles.set(key, fetch(IMAGE_BASE_URL + item.poster_path)
+            .then(r => r.ok ? r.blob() : null)
+            .then(b => b ? new File([b], `${key}.jpg`, { type: b.type || "image/jpeg" }) : null)
+            .catch(() => null));
+    }
+    return posterFiles.get(key);
+}
+
+// مشاركة أصلية: الصورة في الأعلى ثم الاسم والرابط. إن لم تدعم الصور تُشارَك كنص ورابط
 async function shareNative() {
-    const data = { title: shareText(), text: shareText(), url: buildShareUrl() };
+    const url = buildShareUrl();
+    const text = `${shareText()}\n${url}`;
     if (navigator.share) {
         try {
-            await navigator.share(data);
+            const file = await getPosterFile(activeItem);
+            if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: shareText(), text });
+            } else {
+                await navigator.share({ title: shareText(), text: shareText(), url });
+            }
             return;
         } catch (e) {
             if (e.name === "AbortError") return; // أغلق المستخدم نافذة المشاركة
         }
     }
-    showToast((await copyText(data.url)) ? "✓ تم نسخ الرابط" : "تعذر النسخ، انسخ الرابط يدوياً");
+    showToast((await copyText(url)) ? "✓ تم نسخ الرابط" : "تعذر النسخ، انسخ الرابط يدوياً");
 }
 
 async function copyShareLink() {
@@ -447,6 +468,12 @@ async function copyShareLink() {
 function wireShareLinks() {
     const wa = document.getElementById("waBtn");
     const tg = document.getElementById("tgBtn");
+    // على الجوال: نفتح قائمة المشاركة مع الصورة (الروابط وحدها لا تقبل صوراً)
+    [wa, tg].forEach(a => a.addEventListener("click", async e => {
+        if (!(navigator.canShare && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent))) return;
+        e.preventDefault();
+        shareNative();
+    }));
     wa.addEventListener("click", () => {
         wa.href = `https://wa.me/?text=${encodeURIComponent(shareText() + "\n" + buildShareUrl())}`;
     });
@@ -471,7 +498,7 @@ function updateSoloTitle() {
     const ep = activeItem.media_type === "tv" && currentPlay && currentPlay.season
         ? ` · الموسم ${currentPlay.season} الحلقة ${currentPlay.episode}` : "";
     document.getElementById("soloTitle").textContent = t + ep;
-    document.title = `${t}${ep} | CRYSTALPRO`;
+    document.title = `${t}${ep} | CRYSTAL Ali`;
 }
 
 async function openFromLink() {
@@ -1352,6 +1379,7 @@ async function details(item) {
     const token = ++detailsToken;
     normalize(item);
     activeItem = item;
+    getPosterFile(item); // نجهّز صورة الفيلم مسبقاً لتُرفق عند المشاركة
     const type = item.media_type;
 
     document.getElementById("modal").style.display = "flex";
