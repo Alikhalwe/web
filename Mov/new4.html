@@ -25,6 +25,17 @@
     <meta name="twitter:image" content="https://raw.githack.com/Alikhalwe/web/master/Mov/share.jpg">
     <link rel="icon" type="image/jpeg" href="https://raw.githack.com/Alikhalwe/web/master/Mov/share.jpg">
     <script>
+        // رابط مشاركة بوضع المشغل المستقل: نخفي الموقع من البداية
+        (function () {
+            try {
+                var q = new URLSearchParams(location.search);
+                if (q.get("play") === "1" && /^(movie|tv)$/.test(q.get("t") || "") && /^\d+$/.test(q.get("id") || "")) {
+                    document.documentElement.classList.add("solo");
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <script>
         // تطبيق الثيم المحفوظ مبكراً لمنع الوميض
         (function () {
             var t = "dark";
@@ -192,6 +203,13 @@
         </section>
     </main>
 
+    <!-- شريط الصفحة المستقلة (يظهر فقط في رابط المشاركة) -->
+    <div id="soloBar" class="solo-bar">
+        <div class="solo-logo">CRYSTAL<span>PRO</span></div>
+        <h1 id="soloTitle">جاري التحميل...</h1>
+        <a id="soloHome" class="share-btn" href="#">🏠 الموقع كاملاً</a>
+    </div>
+
     <!-- نافذة التفاصيل -->
     <div id="modal" class="neon-modal" style="display: none;">
         <span class="close-btn" onclick="closeModal()" role="button" aria-label="إغلاق">&times;</span>
@@ -218,12 +236,33 @@
                                 allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
                     </div>
 
-                    <div class="sub-bar">
-                        <span class="sub-title">🔤 الترجمة:</span>
-                        <div id="subRow" class="sub-row"></div>
+                    <!-- مشاركة العمل الحالي -->
+                    <div class="share-bar">
+                        <button id="shareBtn" type="button" class="share-btn primary">📤 مشاركة</button>
+                        <button id="copyBtn" type="button" class="share-btn">🔗 نسخ الرابط</button>
+                        <a id="waBtn" class="share-btn wa" href="#" target="_blank" rel="noopener noreferrer">واتساب</a>
+                        <a id="tgBtn" class="share-btn tg" href="#" target="_blank" rel="noopener noreferrer">تيليجرام</a>
                     </div>
-                    <p id="subStatus" class="sub-status"></p>
-                    <p class="sub-hint">الافتراضي العربية. إن لم تتوفر لهذا العمل جرّب English، أو اختر ترجمة أخرى من زر CC داخل المشغل.</p>
+
+                    <!-- التبديل بين مصادر التشغيل -->
+                    <div class="source-bar">
+                        <span class="sub-title">🎞️ المصدر:</span>
+                        <div id="sourceRow" class="sub-row">
+                            <button type="button" class="sub-chip active" data-src="vidfast">VidFast</button>
+                            <button type="button" class="sub-chip" data-src="movies111">111Movies</button>
+                        </div>
+                    </div>
+                    <p class="sub-hint">إن لم يعمل أحد المصدرين أو لم تظهر الترجمة، بدّل إلى الآخر.</p>
+                    <p id="sourceNote" class="sub-hint" style="display: none;">مصدر 111Movies: اختر الترجمة من زر CC داخل المشغل نفسه، وقد يكون المشغل أكبر لراحة المشاهدة.</p>
+
+                    <div id="subBox">
+                        <div class="sub-bar">
+                            <span class="sub-title">🔤 الترجمة:</span>
+                            <div id="subRow" class="sub-row"></div>
+                        </div>
+                        <p id="subStatus" class="sub-status"></p>
+                        <p class="sub-hint">الافتراضي العربية. إن لم تتوفر لهذا العمل جرّب English، أو اختر ترجمة أخرى من زر CC داخل المشغل.</p>
+                    </div>
 
                     <div id="series-controls" class="series-panel" style="display: none;">
                         <div>

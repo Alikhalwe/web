@@ -1305,3 +1305,141 @@ html[data-theme="light"] .search-box { border-color: var(--card-border); }
 .sub-status:empty { display: none; }
 .sub-status.ok { color: var(--neon-cyan); }
 .sub-status.warn { color: var(--neon-gold); }
+
+.sub-file { color: var(--neon-blue); font-weight: 700; margin-right: 6px; text-decoration: underline; }
+
+/* ---------- مشاركة + مصدر التشغيل + الوضع الواسع ---------- */
+.share-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.share-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--bg-card);
+    border: 1px solid var(--card-border);
+    color: var(--text-main);
+    padding: 7px 16px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+.share-btn:hover { border-color: var(--neon-blue); box-shadow: var(--glow-shadow-blue); }
+.share-btn.primary {
+    background: linear-gradient(45deg, var(--neon-purple), var(--neon-blue));
+    color: #fff;
+    border-color: transparent;
+}
+.share-btn.wa:hover { border-color: #25d366; box-shadow: 0 0 12px rgba(37, 211, 102, 0.4); }
+.share-btn.tg:hover { border-color: #2aabee; box-shadow: 0 0 12px rgba(42, 171, 238, 0.4); }
+
+.source-bar { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+/* مع 111Movies: نافذة وأعرض ومشغل أكبر */
+.modal-content.wide { width: 98%; max-width: min(1650px, 98vw); }
+.modal-content.wide .modal-info-side { flex: 0 0 230px; max-width: 230px; }
+.modal-content.wide .modal-player-side { flex: 1; }
+@media (max-width: 768px) {
+    .modal-content.wide { width: 100%; }
+    .modal-content.wide .modal-info-side { flex: none; max-width: 100%; }
+    .modal-content.wide .modal-video-wrap { padding-top: 72%; }
+}
+
+.toast {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translate(-50%, 20px);
+    background: var(--bg-card);
+    color: var(--text-main);
+    border: 1px solid var(--neon-cyan);
+    padding: 10px 22px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: var(--glow-shadow-blue);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.25s ease;
+    z-index: 1500;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* =====================================================
+   صفحة المشغل المستقلة (رابط المشاركة ?play=1)
+   ===================================================== */
+.solo-bar { display: none; }
+html.solo .solo-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+.solo-logo {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    direction: ltr;
+    flex-shrink: 0;
+}
+.solo-logo span { color: var(--neon-blue); text-shadow: 0 0 10px var(--neon-blue); }
+.solo-bar h1 {
+    flex: 1;
+    min-width: 0;
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* نخفي كل ما عدا المشغل وأدواته */
+html.solo .neon-header,
+html.solo #hero,
+html.solo main.main-container,
+html.solo .close-btn,
+html.solo .modal-info-side,
+html.solo .cast-heading,
+html.solo #castList,
+html.solo .modal-player-side .trailer-heading,
+html.solo #trailer,
+html.solo #similar-wrap,
+html.solo #profile-modal { display: none !important; }
+
+/* النافذة تصير صفحة عادية بدل طبقة فوق الموقع */
+html.solo #modal {
+    position: static;
+    display: block !important;
+    background: none;
+    backdrop-filter: none;
+    padding: 0;
+    overflow: visible;
+    height: auto;
+}
+html.solo .modal-content,
+html.solo .modal-content.wide {
+    width: 100%;
+    max-width: 1400px;
+    height: auto;
+    max-height: none;
+    margin: 0 auto;
+    padding: 0 16px 24px;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    overflow: visible;
+    animation: none;
+}
+html.solo .modal-body { margin-top: 0; display: block; }
+html.solo .modal-player-side { width: 100%; }
+html.solo .modal-video-wrap {
+    margin-top: 0;
+    padding-top: 0;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100vh - 210px);
+    min-height: 240px;
+}

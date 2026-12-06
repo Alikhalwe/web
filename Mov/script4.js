@@ -220,6 +220,20 @@ const SUB_LANGS = [
 let subLang = readSubLang();
 let currentPlay = null; // آخر ما يعرضه المشغل: لإعادة تحميله عند تغيير الترجمة
 
+// مصادر التشغيل القابلة للتبديل. صيغة 111Movies: /movie/{tmdbId} و /tv/{tmdbId}/{season}/{episode}
+// (لا توثيق لمعاملات التشغيل عندهم، فلا نرسل أي معامل). الترجمة تُختار من داخل مشغلهم.
+const SOURCES = {
+    vidfast:   { label: "VidFast" },
+    movies111: { label: "111Movies", base: "https://111movies.net" }
+};
+let playerSrc = readPlayerSrc();
+let pendingStart = null; // موسم/حلقة قادمة من رابط مشاركة (تُستهلك مرة واحدة)
+
+function readPlayerSrc() {
+    const v = lsGet(pkey("player"), "vidfast");
+    return SOURCES[v] ? v : "vidfast";
+}
+
 function readSubLang() {
     const v = lsGet(pkey("sub"), "ar");
     return SUB_LANGS.some(l => l.code === v) ? v : "ar";
@@ -261,7 +275,7 @@ async function fetchSubs(type, id) {
         if (!Array.isArray(arr)) throw new Error("bad response");
         const langs = {};
         arr.forEach(x => {
-            if (x && x.language && !langs[x.language]) langs[x.language] = { display: x.display || x.language };
+            if (x && x.language && !langs[x.language]) langs[x.language] = { display: x.display || x.language, url: typeof x.url === "string" ? x.url : "" };
         });
         const info = { langs };
         subCache.set(key, info);
@@ -280,13 +294,18 @@ function pickSub(info) {
     const codes = Object.keys(info.langs);
     if (!codes.length) return null;
     const code = codes.includes(subLang) ? subLang : (codes.includes("en") ? "en" : codes[0]);
-    return { code, fellBack: code !== subLang };
+    return { code, fellBack: code !== subLang, file: info.langs[code].url };
 }
 
 // مُعاملات المشغل الموثقة: autoPlay، sub (لغة الترجمة)، nextButton/autoNext للمسلسلات.
 // لا نرسل muted، فيعمل الصوت طبيعياً.
 function embedUrl(type, id, season, episode, pick) {
-    const p = new URLSearchParams({ autoPlay: "true", sub: pick ? pick.code : subLang });
+    if (playerSrc === "movies111") {
+        const b = SOURCES.movies111.base;
+        return type === "movie" ? `${b}/movie/${id}` : `${b}/tv/${id}/${season}/${episode}`;
+    }
+    const p = new URLSearchParams({ autoPlay: "true" });
+    if (!pick || pick.code) p.set("sub", pick ? pick.code : subLang); // بدون sub إن لم توجد ترجمات
     if (type === "tv") {
         p.set("nextButton", "true");
         p.set("autoNext", "true");
@@ -300,6 +319,14 @@ function embedUrl(type, id, season, episode, pick) {
 async function setPlayer(type, id, season, episode) {
     currentPlay = { type, id, season, episode };
     const tok = ++playTok;
+    if (playerSrc === "movies111") {
+        lastSubInfo = null;
+        lastPick = null;
+        document.getElementById("modal-vidfast-player").src = embedUrl(type, id, season, episode);
+        applySourceUI();
+        updateSoloTitle();
+        return;
+    }
     let info = null;
     const key = subKey(type, id);
     if (subCache.has(key)) info = subCache.get(key);
@@ -310,9 +337,166 @@ async function setPlayer(type, id, season, episode) {
         ]);
     }
     if (tok !== playTok) return; // اختار المستخدم حلقة أخرى أو أغلق النافذة
-    const pick = pickSub(info);
+    let pick = pickSub(info);
+    if (info && !pick) pick = { code: null, none: true }; // القائمة فارغة: لا توجد ترجمات لهذا العمل
     document.getElementById("modal-vidfast-player").src = embedUrl(type, id, season, episode, pick);
     updateSubStatus(info, pick);
+    updateSoloTitle();
+}
+
+// يضبط الواجهة حسب المصدر: مع 111Movies يكبر المشغل وتختفي أدوات الترجمة الخاصة بنا
+function applySourceUI() {
+    const is111 = playerSrc === "movies111";
+    const content = document.querySelector(".modal-content");
+    if (content) content.classList.toggle("wide", is111);
+    const box = document.getElementById("subBox");
+    if (box) box.style.display = is111 ? "none" : "";
+    const note = document.getElementById("sourceNote");
+    if (note) note.style.display = is111 ? "" : "none";
+    document.querySelectorAll("#sourceRow .sub-chip").forEach(b =>
+        b.classList.toggle("active", b.dataset.src === playerSrc));
+}
+
+function switchSource(src) {
+    if (!SOURCES[src] || src === playerSrc) return;
+    playerSrc = src;
+    lsSet(pkey("player"), playerSrc);
+    applySourceUI();
+    if (currentPlay) { // أعد تشغيل نفس الفيلم/الحلقة على المصدر الجديد
+        const c = currentPlay;
+        setPlayer(c.type, c.id, c.season, c.episode);
+    }
+}
+
+/* ---------- مشاركة ---------- */
+
+function showToast(msg) {
+    let t = document.getElementById("toast");
+    if (!t) {
+        t = document.createElement("div");
+        t.id = "toast";
+        t.className = "toast";
+        document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => t.classList.remove("show"), 2400);
+}
+
+// رابط يفتح نفس العمل (والموسم/الحلقة) مباشرة عند من يستلمه
+function buildShareUrl() {
+    const base = location.href.split(/[?#]/)[0];
+    if (!activeItem) return base;
+    const p = new URLSearchParams({ t: activeItem.media_type, id: activeItem.id });
+    if (activeItem.media_type === "tv" && currentPlay && currentPlay.season) {
+        p.set("s", currentPlay.season);
+        p.set("e", currentPlay.episode);
+    }
+    if (playerSrc !== "vidfast") p.set("src", playerSrc); // نفس المصدر عند من يستلم الرابط
+    p.set("play", "1"); // يفتح المشغل وحده بدل الموقع كاملاً
+    return `${base}?${p}`;
+}
+
+function shareText() {
+    if (!activeItem) return "CRYSTALPRO";
+    const title = activeItem.title || activeItem.name || "";
+    const ep = activeItem.media_type === "tv" && currentPlay && currentPlay.season
+        ? ` (الموسم ${currentPlay.season} · الحلقة ${currentPlay.episode})` : "";
+    return `${title}${ep} — شاهد على CRYSTALPRO`;
+}
+
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch (e) {
+        try { // بديل للمتصفحات التي تمنع الحافظة
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand("copy");
+            ta.remove();
+            return ok;
+        } catch (e2) {
+            return false;
+        }
+    }
+}
+
+async function shareNative() {
+    const data = { title: shareText(), text: shareText(), url: buildShareUrl() };
+    if (navigator.share) {
+        try {
+            await navigator.share(data);
+            return;
+        } catch (e) {
+            if (e.name === "AbortError") return; // أغلق المستخدم نافذة المشاركة
+        }
+    }
+    showToast((await copyText(data.url)) ? "✓ تم نسخ الرابط" : "تعذر النسخ، انسخ الرابط يدوياً");
+}
+
+async function copyShareLink() {
+    showToast((await copyText(buildShareUrl())) ? "✓ تم نسخ الرابط" : "تعذر النسخ، انسخ الرابط يدوياً");
+}
+
+// واتساب/تيليجرام: نضبط الرابط لحظة الضغط ليحمل العمل والحلقة الحاليين
+function wireShareLinks() {
+    const wa = document.getElementById("waBtn");
+    const tg = document.getElementById("tgBtn");
+    wa.addEventListener("click", () => {
+        wa.href = `https://wa.me/?text=${encodeURIComponent(shareText() + "\n" + buildShareUrl())}`;
+    });
+    tg.addEventListener("click", () => {
+        tg.href = `https://t.me/share/url?url=${encodeURIComponent(buildShareUrl())}&text=${encodeURIComponent(shareText())}`;
+    });
+    document.getElementById("shareBtn").addEventListener("click", shareNative);
+    document.getElementById("copyBtn").addEventListener("click", copyShareLink);
+    document.getElementById("sourceRow").addEventListener("click", e => {
+        const b = e.target.closest("[data-src]");
+        if (b) switchSource(b.dataset.src);
+    });
+}
+
+// فتح عمل مباشرة من رابط مشاركة: ?t=movie|tv&id=123[&s=1&e=3][&src=movies111][&play=1]
+// مع play=1 تظهر صفحة المشغل وحده (وضع مستقل) دون باقي الموقع.
+const isSolo = () => document.documentElement.classList.contains("solo");
+
+function updateSoloTitle() {
+    if (!isSolo() || !activeItem) return;
+    const t = activeItem.title || activeItem.name || "";
+    const ep = activeItem.media_type === "tv" && currentPlay && currentPlay.season
+        ? ` · الموسم ${currentPlay.season} الحلقة ${currentPlay.episode}` : "";
+    document.getElementById("soloTitle").textContent = t + ep;
+    document.title = `${t}${ep} | CRYSTALPRO`;
+}
+
+async function openFromLink() {
+    const q = new URLSearchParams(location.search);
+    const t = q.get("t"), id = q.get("id");
+    document.getElementById("soloHome").href = location.href.split(/[?#]/)[0];
+    if (!/^(movie|tv)$/.test(t || "") || !/^\d+$/.test(id || "")) {
+        document.documentElement.classList.remove("solo");
+        return;
+    }
+    if (q.get("play") === "1") document.documentElement.classList.add("solo");
+    const data = await api(`${BASE}/${t}/${id}?api_key=${TMDB_API_KEY}&language=ar-SA`);
+    if (!data.id) {
+        document.documentElement.classList.remove("solo"); // فشل التحميل: ارجع للموقع العادي
+        return;
+    }
+    data.media_type = t;
+    const src = q.get("src");
+    if (SOURCES[src]) { // مصدر المرسِل (لهذه الزيارة فقط، دون تغيير تفضيل المستلم)
+        playerSrc = src;
+        applySourceUI();
+    }
+    const s = parseInt(q.get("s"), 10), e = parseInt(q.get("e"), 10);
+    if (t === "tv" && s > 0 && e > 0) pendingStart = { season: s, episode: e };
+    details(data);
 }
 
 function updateSubStatus(info, pick) {
@@ -321,15 +505,24 @@ function updateSubStatus(info, pick) {
     const el = document.getElementById("subStatus");
     if (el) {
         el.className = "sub-status";
-        if (pick && pick.fellBack) {
+        let html = "";
+        if (pick && pick.none) {
             el.classList.add("warn");
-            el.textContent = `⚠️ ترجمة ${subLabel(subLang)} غير متوفرة لهذا العمل، تم اختيار ${subLabel(pick.code)} تلقائياً.`;
+            html = "⚠️ لا توجد ترجمات متاحة لهذا العمل في المصدر.";
+        } else if (pick && pick.fellBack) {
+            el.classList.add("warn");
+            html = `⚠️ ترجمة ${esc(subLabel(subLang))} غير متوفرة لهذا العمل، تم اختيار ${esc(subLabel(pick.code))} تلقائياً.`;
         } else if (pick) {
             el.classList.add("ok");
-            el.textContent = `✓ ترجمة ${subLabel(pick.code)} متوفرة (${Object.keys(info.langs).length} لغات متاحة لهذا العمل).`;
-        } else {
-            el.textContent = subApiDown ? "تعذر فحص توفر الترجمات، يعمل المشغل بإعداداته الافتراضية." : "";
+            html = `✓ ترجمة ${esc(subLabel(pick.code))} متوفرة (${Object.keys(info.langs).length} لغات متاحة لهذا العمل).`;
+        } else if (subApiDown) {
+            html = "تعذر فحص توفر الترجمات، يعمل المشغل بإعداداته الافتراضية.";
         }
+        // رابط ملف الترجمة المختارة نفسه (للتحميل أو لإضافته يدوياً في المشغل)
+        if (pick && pick.file && pick.file.startsWith("https://vidfast.vc/wyzie/")) {
+            html += ` <a class="sub-file" href="${esc(pick.file)}" target="_blank" rel="noopener noreferrer">⬇ ملف الترجمة</a>`;
+        }
+        el.innerHTML = html;
     }
     renderSubChips();
 }
@@ -339,7 +532,8 @@ function renderSubChips() {
     const row = document.getElementById("subRow");
     if (!row) return;
     let list = SUB_LANGS;
-    if (lastSubInfo && Object.keys(lastSubInfo.langs).length) {
+    if (lastSubInfo && !Object.keys(lastSubInfo.langs).length) list = [];
+    else if (lastSubInfo) {
         const codes = Object.keys(lastSubInfo.langs);
         const first = ["ar", "en"].filter(c => codes.includes(c));
         list = first.concat(codes.filter(c => !first.includes(c))).map(c => ({ code: c, label: subLabel(c) }));
@@ -1190,7 +1384,8 @@ async function details(item) {
     } else {
         controls.style.display = "flex";
         // استئناف من آخر حلقة محفوظة لهذا المستخدم
-        const saved = progress[keyOf(item)];
+        const saved = pendingStart || progress[keyOf(item)];
+        pendingStart = null;
         const startSeason = saved && saved.season ? saved.season : 1;
         const startEp = saved && saved.episode ? saved.episode : null;
         setPlayer("tv", item.id, startSeason, startEp || 1);
@@ -1310,6 +1505,7 @@ function showEpisodeInfo(season, ep) {
 }
 
 function closeModal() {
+    if (isSolo()) return; // في الصفحة المستقلة لا توجد نافذة تُغلق
     detailsToken++; // يلغي أي طلبات ما زالت قيد التنفيذ
     document.getElementById("modal").style.display = "none";
     document.getElementById("modal-vidfast-player").src = "";
@@ -1402,6 +1598,8 @@ function applyProfile() {
     favorites = readFavorites();
     progress = readProgress();
     subLang = readSubLang();
+    playerSrc = readPlayerSrc();
+    applySourceUI();
     renderSubChips();
     activeItem = null;
     closeModal();
@@ -1481,8 +1679,15 @@ document.getElementById("subRow").addEventListener("click", e => {
 
 /* ---------- التشغيل الأولي ---------- */
 renderSubChips();
+wireShareLinks();
+applySourceUI();
 renderProfileUI();
 loadFavorites();
 renderContinue();
 Object.keys(SECTIONS).forEach(loadSection);
-if (!currentProfile()) openProfileModal(true); // أول زيارة: اطلب الاسم
+// أول زيارة: لا نافذة ولا أسئلة. نستخدم مستخدم "ضيف" تلقائياً (ويحمل مفضلة النسخة القديمة إن وُجدت)
+if (!currentProfile()) {
+    createProfile("ضيف");
+    applyProfile();
+}
+openFromLink();
