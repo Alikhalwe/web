@@ -3,24 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CRYSTAL ALI | أفلام ومسلسلات</title>
+    <title>CRYSTAL Ali | أفلام ومسلسلات</title>
     <meta name="description" content="موقع لمشاهدة أحدث الأفلام والمسلسلات مع ترجمة عربية وقائمة مفضلة وتابع المشاهدة.">
     <meta name="theme-color" content="#0a0a0f">
 
     <!-- معاينة الرابط عند المشاركة (واتساب، تيليجرام، تويتر، فيسبوك...) -->
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="CRYSTALPRO">
+    <meta property="og:site_name" content="CRYSTAL Ali">
     <meta property="og:locale" content="ar_AR">
-    <meta property="og:title" content="CRYSTALPRO | أفلام ومسلسلات">
+    <meta property="og:title" content="CRYSTAL Ali | أفلام ومسلسلات">
     <meta property="og:description" content="شاهد أحدث الأفلام والمسلسلات مع ترجمة عربية وقائمة مفضلة.">
     <meta property="og:url" content="https://raw.githack.com/Alikhalwe/web/master/Mov/new4.html">
     <meta property="og:image" content="https://raw.githack.com/Alikhalwe/web/master/Mov/share.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="CRYSTALPRO - أفلام ومسلسلات">
+    <meta property="og:image:alt" content="CRYSTAL Ali - أفلام ومسلسلات">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="CRYSTALPRO | أفلام ومسلسلات">
+    <meta name="twitter:title" content="CRYSTAL Ali | أفلام ومسلسلات">
     <meta name="twitter:description" content="شاهد أحدث الأفلام والمسلسلات مع ترجمة عربية وقائمة مفضلة.">
     <meta name="twitter:image" content="https://raw.githack.com/Alikhalwe/web/master/Mov/share.jpg">
     <link rel="icon" type="image/jpeg" href="https://raw.githack.com/Alikhalwe/web/master/Mov/share.jpg">
@@ -205,7 +205,7 @@
 
     <!-- شريط الصفحة المستقلة (يظهر فقط في رابط المشاركة) -->
     <div id="soloBar" class="solo-bar">
-        <div class="solo-logo">CRYSTAL<span>PRO</span></div>
+        <div class="solo-logo">CRYSTAL<span> Ali</span></div>
         <h1 id="soloTitle">جاري التحميل...</h1>
         <a id="soloHome" class="share-btn" href="#">🏠 الموقع كاملاً</a>
     </div>
@@ -225,7 +225,6 @@
                         <span class="chip id" id="modalId">-</span>
                         <span id="modalPlatforms" style="display: contents;"></span>
                     </div>
-                    <p id="platformNote" class="platform-note" style="display: none;">بيانات المنصات من JustWatch عبر TMDB، وتختلف حسب الدولة.</p>
                     <button id="modal-fav-btn" class="fav-action-btn block-btn">🤍 أضف للمفضلة</button>
                     <p id="modalOverview" class="mt-15">الوصف الحصري للعمل...</p>
                 </div>
@@ -246,14 +245,14 @@
 
                     <!-- التبديل بين مصادر التشغيل -->
                     <div class="source-bar">
-                        <span class="sub-title">🎞️ المصدر:</span>
+                        <span class="sub-title">📺 سيرفر العرض:</span>
                         <div id="sourceRow" class="sub-row">
-                            <button type="button" class="sub-chip active" data-src="vidfast">VidFast</button>
-                            <button type="button" class="sub-chip" data-src="movies111">111Movies</button>
+                            <button type="button" class="sub-chip active" data-src="vidfast">سيرفر 1</button>
+                            <button type="button" class="sub-chip" data-src="movies111">سيرفر 2</button>
                         </div>
                     </div>
-                    <p class="sub-hint">إن لم يعمل أحد المصدرين أو لم تظهر الترجمة، بدّل إلى الآخر.</p>
-                    <p id="sourceNote" class="sub-hint" style="display: none;">مصدر 111Movies: اختر الترجمة من زر CC داخل المشغل نفسه، وقد يكون المشغل أكبر لراحة المشاهدة.</p>
+                    <p class="sub-hint">إن لم يعمل أحد السيرفرين أو لم تظهر الترجمة، جرّب السيرفر الآخر.</p>
+                    <p id="sourceNote" class="sub-hint" style="display: none;">سيرفر 2: اختر الترجمة من زر CC داخل المشغل نفسه، وقد يكون المشغل أكبر لراحة المشاهدة.</p>
 
                     <div id="subBox">
                         <div class="sub-bar">
@@ -304,9 +303,13 @@
                 <input id="profileInput" type="text" maxlength="20" placeholder="اكتب اسماً جديداً...">
                 <button type="submit" class="load-more-btn">➕ إضافة</button>
             </form>
-            <button id="profileSkip" type="button" class="profile-skip">متابعة كضيف</button>
         </div>
     </div>
+
+    <button id="toTop" class="to-top" type="button" aria-label="العودة للأعلى">
+        <svg class="ring" viewBox="0 0 48 48"><circle class="ring-bg" cx="24" cy="24" r="20"/><circle class="ring-fg" cx="24" cy="24" r="20"/></svg>
+        <svg class="arrow" viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6"/></svg>
+    </button>
 
     <script>
         // منع النوافذ المنبثقة التي تفتحها سكربتات هذه الصفحة.

@@ -508,7 +508,7 @@ function updateSubStatus(info, pick) {
         let html = "";
         if (pick && pick.none) {
             el.classList.add("warn");
-            html = "⚠️ لا توجد ترجمات متاحة لهذا العمل في المصدر.";
+            html = "⚠️ لا توجد ترجمات متاحة لهذا العمل في هذا السيرفر.";
         } else if (pick && pick.fellBack) {
             el.classList.add("warn");
             html = `⚠️ ترجمة ${esc(subLabel(subLang))} غير متوفرة لهذا العمل، تم اختيار ${esc(subLabel(pick.code))} تلقائياً.`;
@@ -596,15 +596,26 @@ function card(item, extra = "") {
     const title = esc(item.title || item.name);
     const poster = item.poster_path ? IMAGE_BASE_URL + item.poster_path : PLACEHOLDER;
 
+    const year = (dateOf(item) || "").slice(0, 4);
+    const isTv = item.media_type === "tv";
     return `
     <div class="card" data-key="${key}">
-        <img src="${poster}" alt="${title}" loading="lazy"
-             onerror="this.onerror=null;this.src='${PLACEHOLDER}'">
-        <button class="fav-card-icon ${isFav(item) ? "active" : ""}" data-fav="${key}" aria-label="المفضلة">${HEART_SVG}</button>
+        <div class="poster">
+            <img src="${poster}" alt="${title}" loading="lazy"
+                 onerror="this.onerror=null;this.src='${PLACEHOLDER}'">
+            <span class="rank-badge"></span>
+            <span class="hd-badge">HD</span>
+            <span class="play-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+            <button class="fav-card-icon ${isFav(item) ? "active" : ""}" data-fav="${key}" aria-label="المفضلة">${HEART_SVG}</button>
+        </div>
         <div class="info">
             <h3 title="${title}">${title}</h3>
-            <div class="rate">⭐ ${item.vote_average ? item.vote_average.toFixed(1) : "-"}</div>
-            <div class="rate">النوع: ${item.media_type === "tv" ? "مسلسل" : "فيلم"}${genreText(item) ? " · " + esc(genreText(item)) : ""}</div>
+            <div class="meta-line">
+                ${year ? `<span class="yr">${year}</span>` : ""}
+                <span class="type-badge ${isTv ? "tv" : "mv"}">${isTv ? "TV" : "Movie"}</span>
+                <span class="rt">⭐ ${item.vote_average ? item.vote_average.toFixed(1) : "-"}</span>
+            </div>
+            <div class="rate">${genreText(item) ? esc(genreText(item)) : ""}</div>
             <div class="rate id-line">${idLabel(item)}: <span dir="ltr">${esc(item.id)}</span></div>
             ${extra}
         </div>
@@ -1058,7 +1069,6 @@ async function searchMovies() {
 
 // الدول المفضلة لعرض أماكن المشاهدة (بالترتيب). عدّلها حسب جمهورك
 const WATCH_REGIONS = ["SA", "US"];
-const REGION_NAMES = { SA: "السعودية", US: "أمريكا" };
 // أسماء شركات الإنتاج التي تدل على منصة (للأفلام، لأن TMDB لا يحدد منصة أصلية للفيلم)
 const PLATFORM_HINT = /netflix|amazon|prime|disney|apple|hbo|\bmax\b|hulu|paramount|peacock|shahid|mbc|starz|showtime/i;
 const platformCache = new Map();
@@ -1072,10 +1082,12 @@ async function fetchPlatforms(item) {
     );
     if (!data.id) return null; // فشل الطلب: لا نخزّنه
 
-    const info = { original: [], providers: [], offerType: "", region: "" };
-    info.original = item.media_type === "tv"
-        ? (data.networks || []).map(n => n.name)
-        : (data.production_companies || []).map(c => c.name).filter(n => PLATFORM_HINT.test(n));
+    const info = { original: [], providers: [], offerType: "", region: "", originalObj: [], providerObjs: [] };
+    info.originalObj = (item.media_type === "tv"
+        ? (data.networks || [])
+        : (data.production_companies || []).filter(c => PLATFORM_HINT.test(c.name)))
+        .map(n => ({ name: n.name, logo: n.logo_path || "" }));
+    info.original = info.originalObj.map(n => n.name);
 
     const results = (data["watch/providers"] && data["watch/providers"].results) || {};
     for (const region of WATCH_REGIONS) {
@@ -1088,6 +1100,7 @@ async function fetchPlatforms(item) {
             info.region = region;
             info.offerType = pick[0];
             info.providers = pick[1].map(x => x.provider_name);
+            info.providerObjs = pick[1].map(x => ({ name: x.provider_name, logo: x.logo_path || "" }));
             break;
         }
     }
@@ -1095,19 +1108,24 @@ async function fetchPlatforms(item) {
     return info;
 }
 
+const LOGO_BASE = "https://image.tmdb.org/t/p/w92";
 function platformChips(info, type) {
     if (!info) return "";
     let html = "";
-    if (info.original.length) {
-        const label = type === "tv" ? "📡 الشبكة الأصلية" : "🎬 الإنتاج";
-        html += `<span class="chip plat">${label}: ${esc(info.original.slice(0, 3).join("، "))}</span>`;
+    // مصدر العمل: اسم واحد فقط (شعار + اسم)
+    const o = info.originalObj && info.originalObj[0];
+    if (o) {
+        html += `<span class="chip plat src-chip" title="${esc(o.name)}">${o.logo
+            ? `<img src="${LOGO_BASE}${o.logo}" alt="" loading="lazy" onerror="this.remove()">` : ""}<b>${esc(o.name)}</b></span>`;
     }
-    if (info.providers.length) {
-        const label = { stream: "▶ يُعرض على", rent: "🏷️ للإيجار على", buy: "🛒 للشراء على" }[info.offerType];
-        const region = REGION_NAMES[info.region] || info.region;
-        html += `<span class="chip plat">${label} (${esc(region)}): ${esc(info.providers.slice(0, 4).join("، "))}</span>`;
+    // أماكن المشاهدة: شعارات صغيرة فقط
+    if (info.providerObjs && info.providerObjs.length) {
+        const t = { stream: "بث", rent: "إيجار", buy: "شراء" }[info.offerType] || "";
+        html += `<span class="prov-row">${info.providerObjs.slice(0, 5).map(p => p.logo
+            ? `<img class="prov-logo" src="${LOGO_BASE}${p.logo}" alt="${esc(p.name)}" title="${esc(p.name)}${t ? " · " + t : ""}" loading="lazy">`
+            : `<span class="chip plat">${esc(p.name)}</span>`).join("")}</span>`;
     }
-    return html || `<span class="chip">📡 المنصة: غير معروفة</span>`;
+    return html;
 }
 
 /* ---------- طاقم التمثيل ---------- */
@@ -1365,13 +1383,10 @@ async function details(item) {
     });
 
     const platBox = document.getElementById("modalPlatforms");
-    const platNote = document.getElementById("platformNote");
-    platBox.innerHTML = `<span class="chip">📡 جاري تحديد المنصة...</span>`;
-    platNote.style.display = "none";
+    platBox.innerHTML = "";
     fetchPlatforms(item).then(info => {
         if (token !== detailsToken) return;
-        platBox.innerHTML = info ? platformChips(info, type) : `<span class="chip">📡 تعذر تحديد المنصة</span>`;
-        platNote.style.display = info && info.providers.length ? "block" : "none";
+        platBox.innerHTML = info ? platformChips(info, type) : "";
     });
 
     const iframe = document.getElementById("modal-vidfast-player");
@@ -1575,10 +1590,8 @@ function renderProfileUI() {
             <button type="button" class="profile-del" data-del="${esc(p.id)}" title="حذف هذا المستخدم" aria-label="حذف">🗑</button>
         </div>`).join("");
 
-    const first = profiles.list.length === 0;
-    document.getElementById("profileTitle").textContent = first ? "مرحباً! ما اسمك؟" : "من يشاهد؟";
+    document.getElementById("profileTitle").textContent = "من يشاهد؟";
     document.getElementById("profileClose").style.display = profileForced ? "none" : "";
-    document.getElementById("profileSkip").style.display = first ? "" : "none";
 }
 
 function openProfileModal(forced = false) {
@@ -1664,18 +1677,31 @@ document.getElementById("profileForm").addEventListener("submit", e => {
     profileModal.style.display = "none";
 });
 
-// "متابعة كضيف": ينشئ مستخدماً باسم ضيف حتى لا يُسأل الزائر مرة أخرى
-document.getElementById("profileSkip").addEventListener("click", () => {
-    createProfile("ضيف");
-    applyProfile();
-    profileForced = false;
-    profileModal.style.display = "none";
-});
 
 document.getElementById("subRow").addEventListener("click", e => {
     const b = e.target.closest("[data-sub]");
     if (b) changeSubLang(b.dataset.sub);
 });
+
+/* ---------- زر العودة للأعلى ---------- */
+(function () {
+    const btn = document.getElementById("toTop");
+    if (!btn) return;
+    const ring = btn.querySelector(".ring-fg");
+    const C = 2 * Math.PI * 20;
+    ring.style.strokeDasharray = C;
+    let tick = false;
+    function update() {
+        tick = false;
+        const y = window.scrollY || document.documentElement.scrollTop;
+        const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        btn.classList.toggle("show", y > 500);
+        ring.style.strokeDashoffset = C * (1 - Math.min(1, y / max));
+    }
+    window.addEventListener("scroll", () => { if (!tick) { tick = true; requestAnimationFrame(update); } }, { passive: true });
+    btn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+    update();
+})();
 
 /* ---------- التشغيل الأولي ---------- */
 renderSubChips();
